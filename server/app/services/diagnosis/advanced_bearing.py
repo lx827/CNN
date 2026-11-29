@@ -1,6 +1,7 @@
 """高级轴承业务适配：显式方法前提、独立评估和 JSON 边界。"""
 
 from typing import Mapping, Optional
+from dataclasses import fields
 
 import numpy as np
 
@@ -8,12 +9,15 @@ from app.algorithms.bearing.cepstral import CPWEnvelopePipeline
 from app.algorithms.bearing.cyclostationary import CyclostationaryPipeline
 from app.algorithms.bearing.deconvolution import (
     MEDEnvelopePipeline,
+    MEDParameters,
     MCKDEnvelopePipeline,
     MCKDParameters,
 )
 from app.algorithms.pipelines.bearing import BearingEnvelopePipeline
+from app.algorithms.bearing.envelope import EnvelopeParameters
 from app.algorithms.bearing.spectral_kurtosis import (
     FilterBankKurtogramPipeline,
+    FilterBankKurtogramParameters,
     ReweightedSpectralKurtosisPipeline,
 )
 from app.algorithms.bearing.teo import TEOEnvelopePipeline
@@ -70,9 +74,9 @@ def run_enhancement(method, signal, fs, geometry=None, rot_freq=None, options=No
     """返回独立 Pipeline 结果；不推断稳定梳状干扰，也不默认 MCKD 故障类型。"""
     options = options or {}
     if method == "filter_bank_sk":
-        return FilterBankKurtogramPipeline().run(signal, fs)
+        return FilterBankKurtogramPipeline().run(signal, fs, FilterBankKurtogramParameters(**{key: value for key, value in options.items() if key in {item.name for item in fields(FilterBankKurtogramParameters)}}))
     if method == "spectral_kurtosis":
-        return ReweightedSpectralKurtosisPipeline().run(signal, fs)
+        return ReweightedSpectralKurtosisPipeline().run(signal, fs, FilterBankKurtogramParameters(**{key: value for key, value in options.items() if key in {item.name for item in fields(FilterBankKurtogramParameters)}}))
     if method == "cpw":
         return CPWEnvelopePipeline().run(
             signal,
@@ -81,18 +85,14 @@ def run_enhancement(method, signal, fs, geometry=None, rot_freq=None, options=No
             comb_is_stable=options.get("comb_is_stable") is True,
         )
     if method == "med":
-        return MEDEnvelopePipeline().run(signal, fs)
+        return MEDEnvelopePipeline().run(signal, fs, MEDParameters(**{key: value for key, value in options.items() if key in {item.name for item in fields(MEDParameters)}}))
     if method == "teager":
-        return TEOEnvelopePipeline().run(signal, fs)
+        return TEOEnvelopePipeline().run(signal, fs, EnvelopeParameters(**{key: value for key, value in options.items() if key in {item.name for item in fields(EnvelopeParameters)}}))
     if method == "mckd":
         return MCKDEnvelopePipeline().run(
             signal,
             fs,
-            MCKDParameters(
-                target_fault=options["target_fault"],
-                target_frequency_hz=options.get("target_frequency_hz"),
-                period_samples=options.get("period_samples"),
-            ),
+            MCKDParameters(**{key: value for key, value in options.items() if key in {item.name for item in fields(MCKDParameters)}}),
             geometry=geometry,
             rot_frequency_hz=rot_freq,
         )

@@ -1,6 +1,7 @@
 <template>
   <div class="result-grid">
     <CompositeResult v-if="selectedMethodInfo?.category === 'composite'" class="wide" :result="result" />
+    <CalibrationEvidence v-if="result.calibration" class="wide" :result="result" />
     <!-- 轴承方法 -->
     <template v-if="selectedMethodInfo?.category === 'bearing'">
       <section class="panel">
@@ -80,10 +81,10 @@
       <section class="panel">
         <div class="panel-title">齿轮故障指示器</div>
         <el-descriptions :column="2" border size="small">
-          <el-descriptions-item v-for="(val, name) in result.fault_indicators" :key="name" :label="name">
+          <el-descriptions-item v-for="(val, name) in result.evaluation?.indicators" :key="name" :label="name === 'calibrated_gear' ? '齿轮校准异常' : name">
             <template v-if="val && typeof val === 'object'">
               <el-tag :type="rawIndicatorView(val).type" size="small">{{ rawIndicatorView(val).text }}</el-tag>
-              <span v-if="val.value" style="margin-left:4px">值={{ fmt(val.value) }}</span>
+              <span v-if="val.value != null" style="margin-left:4px">值={{ fmt(val.value) }}</span>
             </template>
             <template v-else>{{ fmt(val) }}</template>
           </el-descriptions-item>
@@ -97,6 +98,7 @@
 <script setup>
 import { computed } from 'vue'
 import PlanetaryResult from './PlanetaryResult.vue'
+import CalibrationEvidence from '../CalibrationEvidence.vue'
 import CompositeResult from './CompositeResult.vue'
 import { fmt, evaluationStatusType, evaluationStatusText, rawIndicatorView } from '../../utils/researchDisplay'
 import { bearingEvaluationEntries, scScohEntries, bearingReasonText } from '../../utils/bearingDiagnosis'

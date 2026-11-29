@@ -9,6 +9,7 @@ from app.core.config import ANALYZE_DENOISE_METHOD
 from app.services.diagnosis import DiagnosisEngine
 from app.services.diagnosis.adapters import combine_method_results, unavailable_result
 from app.services.diagnosis.assessment import assess_evidence
+from app.services.diagnosis.calibration import record_calibration_evidence
 from app.services.diagnosis.domain import DiagnosisKey, Evidence
 from app.services.diagnosis.gear.planetary import gear_config_for_channel
 from app.services.nn_predictor import predict as predict_neural
@@ -98,12 +99,21 @@ def analyze_device(
                 replace(Evidence.from_dict(value), object_id=scoped_id)
                 for value in evaluation["evidence"]
             )
+    record_rules = record_calibration_evidence(channels, getattr(device, "gear_teeth", None), device_id, batch_index, denoise)
+    if record_rules is not None:
+        combined = {name: evidence for name, evidence in combined.items() if not name.endswith("/gear")}
+        for evidence in record_rules[0]:
+            combined[evidence.object_id] = (
+                *combined.get(evidence.object_id, ()),
+                evidence,
+            )
     assessment = assess_evidence(combined).to_dict()
     return {
         **assessment,
         "channels": channels,
         "neural_prediction": neural,
         "rot_freq": rot_freq,
+        "record_calibration": record_rules[1] if record_rules is not None else None,
         "aggregation": {
             "policy": "worst_valid_object_conclusion_with_partial_coverage",
             "channel_numbers": [channel_number(key) for key in channels],

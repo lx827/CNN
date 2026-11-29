@@ -16,12 +16,12 @@ from . import (
     router,
     prepare_signal,
     _get_channel_name,
-    _extract_device_param,
     _sanitize_for_json,
     _load_channel_waveform,
 )
 from datetime import datetime
 from .bearing_options import get_bearing_options
+from .channel_parameters import bearing_config_for_channel, calibration_parameters_for_request
 import logging
 import numpy as np
 import asyncio
@@ -60,19 +60,14 @@ async def get_channel_envelope(
 
     try:
         sample_rate = waveform.sample_rate
-        signal = prepare_signal(
-            waveform.signals[f"ch{channel}"][: int(sample_rate * 5)], detrend=detrend
-        )
+        signal = waveform.signals[f"ch{channel}"][: int(sample_rate * 5)]
+        if detrend:
+            signal = prepare_signal(signal, detrend=True)
 
         if len(signal) < 64:
             raise HTTPException(
                 status_code=400, detail="信号长度不足（至少64点），无法计算包络谱"
             )
-
-        # 限制信号长度，防止超长数据导致计算超时（最多取 5 秒）
-        max_samples = sample_rate * 5
-        if len(signal) > max_samples:
-            signal = signal[:max_samples]
 
         # 获取设备参数
         device = db.query(Device).filter(Device.device_id == device_id).first()
@@ -81,10 +76,11 @@ async def get_channel_envelope(
         if device:
             bearing_params = device.bearing_params or {}
             gear_teeth = device.gear_teeth or {}
-        # 兼容前端通道级格式 {"1":{n:9,d:7.94}} → 设备级 {n:9,d:7.94}
-        if not any(name in bearing_params for name in ("n", "d", "D")):
-            bearing_params = bearing_params.get(str(channel), {})
+        bearing_params = bearing_config_for_channel(bearing_params, channel)
         gear_teeth = gear_config_for_channel(gear_teeth, channel)
+
+        bearing_params = calibration_parameters_for_request(bearing_params, detrend)
+        gear_teeth = calibration_parameters_for_request(gear_teeth, detrend)
 
         # 未配置轴承几何参数时不再注入默认型号；
         # 诊断引擎会改走包络统计指标，尽量判断是否存在异常冲击。

@@ -85,3 +85,26 @@ test('DataView选段重诊发送样本范围与通道集合并切换到新批次
   assert.equal(h.state.selectedBatch.batch_index, 102)
   assert.deepEqual(Array.from(h.state.channelOptions), [1, 4])
 })
+
+
+test('批次跨测点校准读取channel0并保留当前通道独立明细', async t => {
+  const requests = []
+  const batchResult = { record_calibration: { profile: 'frozen-record', rules: [{ channel: 1 }, { channel: 3 }, { channel: 4 }] } }
+  const channelResult = { rot_freq_hz: 20, evaluation_status: 'evaluated', diagnosis_conclusion: 'normal' }
+  const h = harness({
+    getChannelDiagnosis: async (...args) => {
+      requests.push(args)
+      return { data: args[2] === 0 ? batchResult : channelResult }
+    },
+  })
+  t.after(() => h.app.unmount()); await flush()
+  h.state.selectBatch({ device_id: 'LOCAL', channel_count: 4 }, { batch_index: 101, channels: [4] })
+  await flush()
+  assert.equal(h.state.selectedChannel, 4)
+  assert.equal(requests.some(args => args[2] === 0 && args[3].denoise_method === 'none'), true)
+  assert.equal(h.state.batchDiagnosisData.record_calibration.profile, 'frozen-record')
+  await h.state.loadDiagnosisDetail()
+  assert.equal(h.state.diagnosisDetailData.diagnosis_conclusion, 'normal')
+  assert.equal(h.state.diagnosisDetailData.record_calibration, undefined)
+  assert.deepEqual(Array.from(h.state.batchDiagnosisData.record_calibration.rules, row => row.channel), [1, 3, 4])
+})

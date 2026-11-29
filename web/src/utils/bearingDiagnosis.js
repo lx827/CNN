@@ -1,6 +1,6 @@
 /**
  * 轴承诊断新响应契约的只读适配。
- * 齿轮结果仍使用 fault_indicators，不得复用本模块读取齿轮指标。
+ * 本模块只处理轴承指标；当前领域评估统一位于 evaluation.indicators。
  */
 
 const asObject = value => value && typeof value === 'object' ? value : {}
@@ -45,7 +45,7 @@ export const bearingIndicatorEntries = result => [
 
 /** 汇总显著指标；SC/SCoh 使用专属峰背景比，不回读旧顶层字段。 */
 export const significantBearingFaults = result => bearingIndicatorEntries(result)
-  .filter(({ info }) => info && typeof info === 'object' && (info.significant || info.critical))
+  .filter(({ info }) => info && typeof info === 'object' && (info.significant || info.warning || info.critical))
   .map(({ key, name, info, source }) => ({
     key,
     fault_type: name,
@@ -68,7 +68,7 @@ export const bearingFrequencyAnnotations = result => bearingIndicatorEntries(res
       key,
       freq,
       name,
-      detected: Boolean(info.significant || info.critical),
+      detected: Boolean(info.significant || info.warning || info.critical),
       type: source === 'sc_scoh' ? 'bearing_sc_scoh' : 'bearing',
     }
   })

@@ -49,6 +49,7 @@
       </template>
 
       <DiagnosisAlert :diagnosis="selectedBatch" :description="diagnosisDesc" />
+      <RecordCalibrationEvidence :result="batchDiagnosisData" />
 
       <!-- 时域波形：始终自动加载 -->
       <TimeDomainPanel :chart-option="timeOption" />
@@ -197,6 +198,7 @@
 import DeviceTable from '../components/dataview/DeviceTable.vue'
 import DetailHeader from '../components/dataview/DetailHeader.vue'
 import DiagnosisAlert from '../components/dataview/DiagnosisAlert.vue'
+import RecordCalibrationEvidence from '../components/RecordCalibrationEvidence.vue'
 import TimeDomainPanel from '../components/dataview/TimeDomainPanel.vue'
 import StatsSection from '../components/dataview/StatsSection.vue'
 import FftEnvelopeSection from '../components/dataview/FftEnvelopeSection.vue'
@@ -219,7 +221,7 @@ const {
   statsData, orderData, cepstrumData, gearData, envelopeData,
   computedFullAnalysis, loadingFullAnalysis, fullAnalysisData, fullAnalysisDenoise,
   computedStrategyAnalyze, loadingStrategyAnalyze, strategyAnalyzeData, analyzeDenoise,
-  showDiagnosisDetail, loadingDiagnosisDetail, diagnosisDetailData, faultFreqAnnotations,
+  showDiagnosisDetail, loadingDiagnosisDetail, diagnosisDetailData, batchDiagnosisData, faultFreqAnnotations,
   statsWindowSize, statsStep, stftNperseg, stftNoverlap,
   orderFreqMin, orderFreqMax, orderSamplesPerRev, cepstrumMaxQuefrency,
   bearingSummaryTable, gearSummaryTable, diagnosisDesc,

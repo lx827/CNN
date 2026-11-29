@@ -31,8 +31,8 @@ export const getChannelAnalyze = async (deviceId, batchIndex, channel, config = 
 
 export const getChannelFullAnalysis = async (deviceId, batchIndex, channel, config = {}) => {
   const params = {
-    detrend: config.detrend ?? false,
     denoise: config.denoise || 'none',
+    ...(config.rot_freq_hz > 0 ? { rot_freq_hz: config.rot_freq_hz } : {}),
   }
   const res = await request.get(`/api/data/${deviceId}/${batchIndex}/${channel}/full-analysis`, { params })
   return res

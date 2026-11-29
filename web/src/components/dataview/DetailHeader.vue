@@ -51,7 +51,7 @@
         <el-option label="小波去噪" value="wavelet" />
         <el-option label="VMD分解" value="vmd" />
         <el-option label="小波+VMD级联" value="wavelet_vmd" />
-        <el-option label="小波+LMS级联" value="wavelet_lms" />
+        <el-option label="小波+归一化LMS级联" value="wavelet_lms" />
         <el-option label="EMD降噪" value="emd" />
         <el-option label="CEEMDAN降噪" value="ceemdan" />
         <el-option label="WP降噪" value="wavelet_packet" />

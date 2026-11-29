@@ -1057,3 +1057,19 @@ WS /ws/acquisition/sessions/{session_id}/view?token={token}
 ## 联合模型附加结果（2026-11-30）
 
 现有通道诊断GET、批次重分析响应和diagnosis_update事件的诊断快照新增可选`neural_prediction`。其中evaluation_status为evaluated/not_evaluable，成功时包含prediction、prediction_zh、class_id、cosine_score、score_type=cosine_similarity、window_count、training_epoch及ranking（class_name/label/score）。批次摘要还含channels（每通道相同格式）、summary_channels及真实/模型采样率。模型关闭时为null；此字段不替代传统诊断状态或健康度。
+
+### 诊断方法接线与通道配置
+
+`envelope`、`method-analysis`、`research-analysis` 与生产诊断接口按请求的 channel 读取完整轴承配置，保留该测点的 `calibration_profile`，不借用首个通道。显式 `rot_freq_hz` 是所选机械参考轴的转频，接口不会再乘设备的 `reference_speed_ratio`；从电机 RPM 构造请求的调用方先完成换算。
+
+当前结论的阈值证据统一读取 `evaluation.indicators`。存在 `calibration` 时，它记录实际应用的规则与 `original_indicators`；原始阈值仅作对照，不是当前校准结论。
+
+`wavelet_lms` 的实际级联为小波与归一化 LMS（NLMS），前端保留既有公开方法键并显示完整算法名。采用参考能量归一化更新后，原始 counts 不再放大固定步长；失败仍按现有不可评估契约返回。校准规则存在 `additional_rules` 时按主规则的 OR 组合展示，`target_rules` 分别保留目标定位证据，不将第一条阈值显示成全部判断依据。
+
+### 批次齿轮记录校准契约
+
+设备 `gear_teeth.record_calibration_profile` 位于顶层，选择已冻结的跨测点记录规则；默认仅适用于 `denoise=none`。`GET /api/data/{device_id}/{batch_index}/0/diagnosis?denoise_method=none` 返回批次摘要，应用方案时附 `record_calibration:{profile,object_ids,rules,selection}`。rules 每项保存来源 channel、method、metric、field、direction、threshold，以及本批次 value、warning、evaluable。当前方案的固定三条规则各自保留 `chN/gear` 对象身份，其 object_ids 指向批次 evaluations 中对应对象；最严重有效结论的齿轮结果等价于 OR，阴性要求全部规则均可评估，缺项不能作健康阴性。不会把不同测点 Evidence 合并成同一 gear 对象。`channels` 继续保存每个真实测点的独立结果。正通道号 GET 返回对应通道独立结论，不把批次 OR 结果复制到该通道。
+
+### 冻结校准的输入表示
+
+包络、单方法研究和研究集成接口在默认 `detrend=false` 时，将原始 counts 的前 5 秒直接交给诊断引擎，不提前去均值；非校准方法继续由引擎执行自身预处理。冻结规则只对同方法、同预处理、同采样率和同窗口范围生效。显式 `detrend=true` 先做线性去趋势，并从本次局部 bearing/gear 参数移除 `calibration_profile`，不会修改设备配置或把 raw-counts 规则套在线性去趋势信号上。研究 `max_seconds` 短于冻结窗口时保留计算结果并通过 `calibration_not_applied.reason=sampling_or_window_scope_mismatch` 说明规则未应用。

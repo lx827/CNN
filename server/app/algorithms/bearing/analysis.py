@@ -286,7 +286,7 @@ def analyze_envelope_spectrum(
             # 仅覆盖最近 bin、3% 工程容差和转频不确定性，不再使用 2df 宽窗。
             return max(target * 0.03, target * uncertainty * 0.5, resolution * 0.5)
 
-        for name in ("BPFO", "BPFI", "BSF"):
+        for name in ("BPFO", "BPFI", "BSF", "FTF"):
             target = fault_frequencies[name]
             targets[name] = (target, tolerance(target))
             for harmonic in range(2, 5):
@@ -295,6 +295,9 @@ def analyze_envelope_spectrum(
                     harmonic_target,
                     tolerance(harmonic_target),
                 )
+            # 保持架只提取自身载波与谐波，不给低于转频的FTF套转频边带。
+            if name == "FTF":
+                continue
             modulation = rot_frequency_hz if name != "BSF" else fault_frequencies["FTF"]
             for order in range(1, 6):
                 for side, sign in (("upper", 1.0), ("lower", -1.0)):
@@ -305,9 +308,12 @@ def analyze_envelope_spectrum(
                     )
 
     peaks, issues = _unique_peak_assignments(spectrum, targets)
+    if fault_frequencies and fault_frequencies["FTF"] < resolution:
+        # FTF低于首个非DC频率时不可分辨，不能把DC附近无峰解释成健康。
+        issues["FTF"] = "insufficient_frequency_resolution"
     if fault_frequencies:
         denominator = power_proxy + 1e-12
-        for name in ("BPFO", "BPFI", "BSF"):
+        for name in ("BPFO", "BPFI", "BSF", "FTF"):
             target = fault_frequencies[name]
             if name not in issues:
                 energy_ratios[name] = (
@@ -328,6 +334,8 @@ def analyze_envelope_spectrum(
             harmonic_ratios[name] = harmonic_energy / denominator
             harmonic_snrs[name] = tuple(snrs)
 
+            if name == "FTF":
+                continue
             observations = []
             observable_targets = []
             for order in range(1, 6):
@@ -376,7 +384,7 @@ def analyze_envelope_spectrum(
             energy_ratios=energy_ratios,
             harmonic_energy_ratios=harmonic_ratios,
             peaks={
-                name: peaks[name] for name in ("BPFO", "BPFI", "BSF") if name in peaks
+                name: peaks[name] for name in ("BPFO", "BPFI", "BSF", "FTF") if name in peaks
             },
             peak_issues=issues,
             harmonic_snrs=harmonic_snrs,

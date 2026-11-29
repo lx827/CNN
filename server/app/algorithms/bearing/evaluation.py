@@ -113,7 +113,7 @@ def evaluate_envelope(analysis: EnvelopeAnalysis) -> EnvelopeEvaluation:
 
     param_indicators = {}
     amplitude = analysis.spectrum.amplitude
-    for name in ("BPFO", "BPFI", "BSF"):
+    for name in ("BPFO", "BPFI", "BSF", "FTF"):
         theory = features.fault_frequency_hz[name]
         sidebands = features.sidebands.get(name)
         issue = features.peak_issues.get(name)

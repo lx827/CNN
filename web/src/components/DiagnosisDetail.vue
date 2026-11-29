@@ -23,6 +23,7 @@
       </el-text>
     </div>
 
+    <RecordCalibrationEvidence :result="data" />
     <NeuralPrediction :result="data.neural_prediction" />
 
     <!-- 时域特征 -->
@@ -35,6 +36,9 @@
         </el-descriptions-item>
       </el-descriptions>
     </div>
+
+    <CalibrationEvidence :result="data.bearing" />
+    <CalibrationEvidence :result="data.gear" />
 
     <!-- 轴承故障指示器 -->
     <div class="detail-group" v-if="bearingIndicators.length">
@@ -106,7 +110,9 @@
 import { computed } from 'vue'
 import PlanetaryResult from './research/PlanetaryResult.vue'
 import DiagnosisCoverage from './DiagnosisCoverage.vue'
+import CalibrationEvidence from './CalibrationEvidence.vue'
 import NeuralPrediction from './NeuralPrediction.vue'
+import RecordCalibrationEvidence from './RecordCalibrationEvidence.vue'
 import {
   bearingEvaluationIndicators,
   scScohEntries,
@@ -168,6 +174,8 @@ const timeFeatureItems = computed(() => {
 
 // ---- 轴承故障指示器 ----
 const indicatorLabelMap = {
+  calibrated_bearing: '轴承校准异常',
+  calibrated_gear: '齿轮校准异常',
   envelope_peak_snr: '包络峰值信噪比',
   envelope_kurtosis: '包络峭度',
   moderate_kurtosis: '中等峭度',
@@ -194,7 +202,7 @@ const bearingIndicators = computed(() => {
       key: k,
       label: indicatorLabelMap[k] || k,
       value: v.value ?? v.snr ?? v.ratio ?? null,
-      significant: v.significant ?? false,
+      significant: Boolean(v.significant || v.warning || v.critical),
     })
   }
   return items
@@ -212,7 +220,7 @@ const scScohItems = computed(() => scScohEntries(data.value?.bearing).map(({ key
 })))
 
 const gearIndicators = computed(() => {
-  const gi = data.value?.gear?.fault_indicators || {}
+  const gi = data.value?.gear?.evaluation?.indicators || {}
   const items = []
   for (const [k, v] of Object.entries(gi)) {
     if (typeof v !== 'object' || v === null) continue

@@ -242,3 +242,9 @@ Research EnsembleResultPanels 展示对象 Evidence/依赖组/支持量/冲突/�
 ## O9模型展示（2026-11-30）
 
 DataView既有通道诊断读取/重分析链路消费neural_prediction，DiagnosisDetail内的NeuralPrediction展示故障类型、前三项余弦相似度、窗数和EMA轮次。关闭或历史无模型结果时不显示该区域；长度不足时显示需要更长区间。继续显示同快照的传统Evidence与健康度，不把余弦分数转成概率。
+
+### 方法分析的测点与校准显示
+
+研究页方法下拉从 `/api/data/method-info` 分类生成，单方法请求保留所选通道和显式转频。方法页、数据页和诊断明细均从 `evaluation.indicators` 展示当前阈值证据；`calibration.original_indicators` 在“校准前指标”折叠区单独展示，避免将校准前严重超阈值解释为当前故障结论。
+
+批次选择后，DataView 单独读取 channel=0、none 的诊断缓存，并在批次摘要下显示跨测点齿轮校准来源。当前通道的频谱、方法计算、缓存明细继续读取真实通道号；切换当前通道不改变批次 OR 规则的来源。

@@ -194,3 +194,9 @@ PR #149 的回归沿实际入口验证 STFT 奇偶窗口与零重叠尾帧、跨
 `server/tests/nn_cpu_smoke.py --manifest <训练库manifest.json>`以原始CQU验证记录检查单会话首载、单核亲和、并发串行、实际推理和内存，不训练、不读取测试。模型由数据持有人放入本地忽略目录；无模型的通用CI不运行此入口。
 
 `scripts/calibrate_cqu.py --manifest <路径>`只读取CQU编号1/2，首5秒提取既有轴承/定轴Pipeline指标并保存规则；`scripts/evaluate_cqu_calibration.py --manifest <路径>`固定规则后独立读取编号3一次。输出在server/tests/output，制品在server/models/o9_cqu，均不入Git。现场规则不外推为公开数据通用阈值。
+
+### 公开诊断方法接线审计
+
+仓库根运行 `uv run python scripts/audit_diagnosis_wiring.py`，从 `scripts/audit_diagnosis_wiring.json` 读取真实数据包、测点和业务窗口，逐一实际请求公开方法及各预处理的轴承/齿轮入口。使用独立内存 SQLite，齿轮持久化后立即读取缓存核对状态，不修改本地业务库。报告写入 `server/tests/output/diagnosis_wiring/`；`summary.json` 保留方法×标签、评估状态、结论、故障命题、适用性原因与缓存核对。可用 `--sections methods`、`--labels Health Gear_Broken` 和 `--methods envelope gear_advanced` 限定本次范围；HTTP 200 仅表示请求执行成功，不代表故障检出。
+
+仅复核归一化 LMS：`uv run python scripts/audit_diagnosis_wiring.py --sections denoise --denoise wavelet_lms --output server/tests/output/diagnosis_wiring_nlms`。`methods_matrix.csv` 与 `denoise_matrix.csv` 按公开方法×标签输出 HTTP 状态、评估状态、结论和适用条件，避免把接口成功算作故障检出。

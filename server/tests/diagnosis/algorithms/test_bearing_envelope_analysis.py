@@ -62,6 +62,22 @@ class BearingEnvelopeAnalysisMathTest(unittest.TestCase):
         for name, value in expected.items():
             self.assertAlmostEqual(actual[name], value)
 
+    def test_cage_carrier_and_harmonic_are_evaluated_without_rotation_sidebands(self):
+        spectrum = manual_spectrum(max_frequency=250.0, resolution=0.1)
+        ftf = GEOMETRY.fault_frequencies(25.0)["FTF"]
+        set_amplitude(spectrum, ftf, 50.0)
+        set_amplitude(spectrum, 2 * ftf, 30.0)
+        analysis = analyze_envelope_spectrum(
+            spectrum, geometry=GEOMETRY, rot_frequency_hz=25.0
+        )
+        item = evaluate_envelope(analysis).indicators["FTF"]
+        self.assertTrue(item["evaluable"])
+        self.assertTrue(item["significant"])
+        self.assertAlmostEqual(item["detected_hz"], ftf, delta=0.1)
+        self.assertGreater(item["harmonic_snrs"][0], 20.0)
+        self.assertIsNone(item["sideband_significant"])
+        self.assertNotIn("FTF", analysis.features.sidebands)
+
     def test_coarse_resolution_is_not_evaluable(self):
         spectrum = Spectrum(
             frequency_hz=np.array([0.0, 100.0, 200.0]),

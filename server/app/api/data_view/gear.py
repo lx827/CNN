@@ -11,17 +11,8 @@ from app.services.diagnosis.gear.planetary import gear_config_for_channel
 from app.services.diagnosis_store import save_diagnosis
 from . import router, _sanitize_for_json, _load_channel_waveform
 from .errors import configured_denoise, denoising_http_error
+from .channel_parameters import bearing_config_for_channel
 from app.services.diagnosis.signal_utils import DenoisingError
-
-
-def _channel_params(values, channel):
-    if not isinstance(values, dict):
-        return {}
-    return (
-        values
-        if any(key in values for key in ("n", "d", "D"))
-        else values.get(str(channel), {})
-    )
 
 
 async def _run(
@@ -42,7 +33,7 @@ async def _run(
     try:
         key = DiagnosisKey(device_id, batch_index, channel, denoise)
         engine = DiagnosisEngine(
-            bearing_params=_channel_params(
+            bearing_params=bearing_config_for_channel(
                 getattr(device, "bearing_params", None), channel
             ),
             gear_teeth=gear_config_for_channel(

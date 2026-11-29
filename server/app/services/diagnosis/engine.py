@@ -5,12 +5,15 @@
 """
 
 from enum import Enum
+from dataclasses import fields
+from inspect import signature
 from typing import Any, Dict, Mapping, Optional
 
 import numpy as np
 
 from app.algorithms.bearing.analysis import analyze_envelope_spectrum
 from app.algorithms.bearing.evaluation import evaluate_envelope
+from app.algorithms.bearing.envelope import EnvelopeParameters
 from app.algorithms.core import Spectrum
 from app.algorithms.gear.planetary.types import (
     PlanetaryBaseline,
@@ -31,7 +34,7 @@ from app.algorithms.pipelines.gear.fixed_axis import FixedAxisGearPipeline
 
 from .adapters import adapt_method_result, combine_method_results, unavailable_result
 from .advanced_bearing import ADVANCED_BEARING_METHODS, analyze_advanced_bearing
-from .calibration import apply_calibration
+from .calibration import apply_calibration, calibration_rule
 from .domain import DiagnosisKey
 from .features import compute_time_features, has_bearing_params, has_gear_params
 from .gear.planetary import analyze_planetary_gear, is_planetary_config
@@ -238,6 +241,10 @@ class DiagnosisEngine:
         """对象算法与业务状态适配的唯一公共轴承入口。"""
         if rot_freq is not None and (not np.isfinite(rot_freq) or rot_freq <= 0):
             raise ValueError("已知转频必须是有限正数；未知转频请传 None")
+        variant = f"mckd_{self.bearing_options['target_fault']}" if self.bearing_method == BearingMethod.MCKD and self.bearing_options.get("target_fault") else None
+        rule = calibration_rule(self.bearing_params, "bearing", self.bearing_method.value, self.denoise_method.value, variant)
+        if rule is not None:
+            preprocess = rule.get("preprocess", preprocess)
         try:
             raw = self._analyze_bearing(
                 signal,
@@ -247,7 +254,7 @@ class DiagnosisEngine:
                 max_freq=max_freq,
                 _cached_order=_cached_order,
             )
-            raw = apply_calibration(raw, self.bearing_params, "bearing")
+            raw = apply_calibration(raw, self.bearing_params, "bearing", self.denoise_method.value, window_seconds=len(signal) / fs, sample_rate_hz=fs)
             return adapt_method_result(
                 raw,
                 key=self.diagnosis_key,
@@ -327,6 +334,9 @@ class DiagnosisEngine:
             arr = linear_detrend(arr)
 
         geometry = bearing_geometry_from_config(self.bearing_params)
+        variant = f"mckd_{self.bearing_options['target_fault']}" if self.bearing_method == BearingMethod.MCKD and self.bearing_options.get("target_fault") else None
+        calibrated = calibration_rule(self.bearing_params, "bearing", self.bearing_method.value, self.denoise_method.value, variant)
+        options = {**(calibrated.get("bearing_options", {}) if calibrated else {}), **self.bearing_options}
         if self.bearing_method.value in ADVANCED_BEARING_METHODS:
             result = analyze_advanced_bearing(
                 self.bearing_method.value,
@@ -335,13 +345,13 @@ class DiagnosisEngine:
                 geometry,
                 rot_freq,
                 rot_std,
-                options=self.bearing_options,
+                options=options,
                 max_freq=max_freq,
             )
             result.update(strategy=self.strategy.value, rot_freq_hz=rot_freq)
             return result
         if self.bearing_method == BearingMethod.ENVELOPE:
-            pipeline = BearingEnvelopePipeline(geometry=geometry)
+            pipeline = BearingEnvelopePipeline(geometry=geometry, parameters=EnvelopeParameters(**{key: value for key, value in options.items() if key in {item.name for item in fields(EnvelopeParameters)}}))
             diagnosis = pipeline.run(
                 arr,
                 fs,
@@ -357,23 +367,23 @@ class DiagnosisEngine:
             if self.bearing_method == BearingMethod.WP:
                 from .wavelet_bearing import wavelet_packet_bearing_analysis
 
-                result = wavelet_packet_bearing_analysis(arr, fs)
+                result = wavelet_packet_bearing_analysis(arr, fs, **{key: value for key, value in options.items() if key in signature(wavelet_packet_bearing_analysis).parameters})
             elif self.bearing_method == BearingMethod.DWT:
                 from .wavelet_bearing import dwt_bearing_analysis
 
-                result = dwt_bearing_analysis(arr, fs)
+                result = dwt_bearing_analysis(arr, fs, **{key: value for key, value in options.items() if key in signature(dwt_bearing_analysis).parameters})
             elif self.bearing_method == BearingMethod.EMD_ENVELOPE:
                 from .modality_bearing import emd_bearing_analysis
 
-                result = emd_bearing_analysis(arr, fs)
+                result = emd_bearing_analysis(arr, fs, **{key: value for key, value in options.items() if key in signature(emd_bearing_analysis).parameters})
             elif self.bearing_method == BearingMethod.CEEMDAN_ENVELOPE:
                 from .modality_bearing import ceemdan_bearing_analysis
 
-                result = ceemdan_bearing_analysis(arr, fs)
+                result = ceemdan_bearing_analysis(arr, fs, **{key: value for key, value in options.items() if key in signature(ceemdan_bearing_analysis).parameters})
             elif self.bearing_method == BearingMethod.VMD_ENVELOPE:
                 from .modality_bearing import vmd_bearing_analysis
 
-                result = vmd_bearing_analysis(arr, fs)
+                result = vmd_bearing_analysis(arr, fs, **{key: value for key, value in options.items() if key in signature(vmd_bearing_analysis).parameters})
             else:
                 raise ValueError(f"不支持的轴承方法: {self.bearing_method}")
 
@@ -383,8 +393,8 @@ class DiagnosisEngine:
             else:
                 frequencies = result.get("envelope_freq", [])
                 amplitudes = result.get("envelope_amp", [])
-                spectrum = None
-                if len(frequencies) and len(amplitudes):
+                spectrum = result.get("native_spectrum")
+                if spectrum is None and len(frequencies) and len(amplitudes):
                     spectrum = Spectrum(
                         frequency_hz=np.asarray(frequencies, dtype=np.float64),
                         amplitude=np.asarray(amplitudes, dtype=np.float64),
@@ -405,7 +415,7 @@ class DiagnosisEngine:
                 key: value
                 for key, value in result.items()
                 if key
-                not in {"method", "representation", "envelope_freq", "envelope_amp"}
+                not in {"method", "representation", "native_spectrum", "envelope_freq", "envelope_amp"}
             }
 
         spectrum = analysis.spectrum if analysis else None
@@ -580,9 +590,12 @@ class DiagnosisEngine:
     ):
         if rot_freq is not None and (not np.isfinite(rot_freq) or rot_freq <= 0):
             raise ValueError("已知转频必须是有限正数；未知转频请传 None")
+        rule = calibration_rule(self.gear_teeth, "gear", self.gear_method.value, self.denoise_method.value)
+        if rule is not None:
+            preprocess = rule.get("preprocess", preprocess)
         try:
             raw = self._analyze_gear(signal, fs, rot_freq, preprocess, _cached_order)
-            raw = apply_calibration(raw, self.gear_teeth, "gear")
+            raw = apply_calibration(raw, self.gear_teeth, "gear", self.denoise_method.value, window_seconds=len(signal) / fs, sample_rate_hz=fs)
             return adapt_method_result(
                 raw,
                 key=self.diagnosis_key,

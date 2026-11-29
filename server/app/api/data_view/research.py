@@ -5,6 +5,7 @@ import asyncio
 import logging
 from typing import Optional, Literal
 from .bearing_options import get_bearing_options
+from .channel_parameters import bearing_config_for_channel, calibration_parameters_for_request
 from app.services.diagnosis.signal_utils import DenoisingError
 from .errors import denoising_http_error, configured_denoise
 from app.services.diagnosis.gear.planetary import (
@@ -40,7 +41,6 @@ from . import (
     router,
     prepare_signal,
     _get_channel_name,
-    _extract_device_param,
     _sanitize_for_json,
     _load_channel_waveform,
 )
@@ -120,12 +120,12 @@ METHOD_INFO = {
     "gear_standard": {
         "category": "gear",
         "label": "齿轮标准分析",
-        "description": "标准边频带分析 + SER：基于阶次谱计算边频带能量比(SER)和边频带结构，检测齿轮啮合频率两侧的调制边带。",
+        "description": "标准边频带分析 + SER：基于阶次谱计算边带幅值和与啮合峰幅值之比(SER)和边频带结构，检测齿轮啮合频率两侧的调制边带。",
     },
     "gear_advanced": {
         "category": "gear",
         "label": "齿轮高级指标",
-        "description": "FM0/FM4/M6A/M8A/SER/CAR 全指标：基于 TSA 残差/差分信号的完整齿轮指标体系。FM0 粗故障检测、FM4 局部故障检测、M6A/M8A 表面损伤检测、SER 边频带能量比、CAR 倒频谱幅值比。",
+        "description": "FM0/FM4/M6A/M8A/SER/CAR 全指标：基于 TSA 残差/差分信号的完整齿轮指标体系。FM0 粗故障检测、FM4 局部故障检测、M6A/M8A 原始高阶矩、SER 边带幅值比、CAR 倒频谱幅值比。",
     },
     "planetary_narrowband": {
         "category": "planetary",
@@ -358,17 +358,18 @@ async def get_channel_method_analysis(
 
     try:
         sample_rate = waveform.sample_rate
-        signal = prepare_signal(
-            waveform.signals[f"ch{channel}"][: int(sample_rate * 5)], detrend=detrend
-        )
+        signal = waveform.signals[f"ch{channel}"][: int(sample_rate * 5)]
+        if detrend:
+            signal = prepare_signal(signal, detrend=True)
 
         bearing_params = {}
         gear_teeth = {}
         if device:
-            bearing_params = _extract_device_param(
-                device.bearing_params or {}, ("n", "d", "D", "alpha")
-            )
+            bearing_params = bearing_config_for_channel(device.bearing_params, channel)
             gear_teeth = gear_config_for_channel(device.gear_teeth, channel)
+
+        bearing_params = calibration_parameters_for_request(bearing_params, detrend)
+        gear_teeth = calibration_parameters_for_request(gear_teeth, detrend)
 
         denoise_method = configured_denoise(denoise)
         diagnosis_key = DiagnosisKey(
@@ -572,20 +573,18 @@ async def get_channel_research_analysis(
 
     try:
         sample_rate = waveform.sample_rate
-        signal = prepare_signal(
-            waveform.signals[f"ch{channel}"][
-                : int(sample_rate * min(max_seconds, 5.0))
-            ],
-            detrend=detrend,
-        )
+        signal = waveform.signals[f"ch{channel}"][: int(sample_rate * min(max_seconds, 5.0))]
+        if detrend:
+            signal = prepare_signal(signal, detrend=True)
 
         bearing_params = {}
         gear_teeth = {}
         if device:
-            bearing_params = _extract_device_param(
-                device.bearing_params or {}, ("n", "d", "D", "alpha")
-            )
+            bearing_params = bearing_config_for_channel(device.bearing_params, channel)
             gear_teeth = gear_config_for_channel(device.gear_teeth, channel)
+
+        bearing_params = calibration_parameters_for_request(bearing_params, detrend)
+        gear_teeth = calibration_parameters_for_request(gear_teeth, detrend)
 
         engine = DiagnosisEngine(
             denoise_method=configured_denoise(denoise),
