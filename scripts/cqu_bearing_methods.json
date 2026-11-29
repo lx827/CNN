@@ -1,0 +1,111 @@
+{
+  "manifest": "D:/code/wavelet_study/FaultDiagnosis/train/closeout/prepared/manifest.json",
+  "physical_config": "scripts/cqu_closeout_config.json",
+  "output_dir": "server/tests/output/cqu_bearing_methods",
+  "window_seconds": 5.0,
+  "sample_rate_hz": 10000,
+  "channels": [
+    "1",
+    "2",
+    "3",
+    "4"
+  ],
+  "threshold_quantile_count": 41,
+  "false_positive_penalty": 0.1,
+  "numeric_fields": [
+    "value",
+    "snr",
+    "scoh_peak",
+    "coherence_background_ratio",
+    "sc_background_ratio"
+  ],
+  "positive_labels": {
+    "BPFO": "Bearing_outer",
+    "BPFI": "Bearing_inner",
+    "BSF": "Bearing_ball",
+    "FTF": "Bearing_cage"
+  },
+  "methods": {
+    "envelope": {},
+    "filter_bank_sk": {
+      "max_level": 4
+    },
+    "spectral_kurtosis": {
+      "max_level": 4
+    },
+    "cpw": {
+      "comb_is_stable": false,
+      "comb_frequencies_hz": []
+    },
+    "med": {
+      "filter_length": 64,
+      "max_iterations": 30
+    },
+    "mckd_BPFO": {
+      "target_fault": "BPFO",
+      "filter_length": 64,
+      "max_iterations": 30
+    },
+    "mckd_BPFI": {
+      "target_fault": "BPFI",
+      "filter_length": 64,
+      "max_iterations": 30
+    },
+    "mckd_BSF": {
+      "target_fault": "BSF",
+      "filter_length": 64,
+      "max_iterations": 30
+    },
+    "mckd_FTF": {
+      "target_fault": "FTF",
+      "filter_length": 64,
+      "max_iterations": 30
+    },
+    "teager": {},
+    "sc_scoh": {
+      "segment_length": 512
+    },
+    "wp": {
+      "wavelet": "db8",
+      "level": 3,
+      "top_n": 1
+    },
+    "dwt": {
+      "wavelet": "db8",
+      "level": 5,
+      "top_n": 1
+    },
+    "emd_envelope": {
+      "max_imfs": 8,
+      "max_sifts": 50,
+      "top_n": 1
+    },
+    "ceemdan_envelope": {
+      "max_imfs": 8,
+      "ensemble_size": 30,
+      "noise_std": 0.2,
+      "seed": 0,
+      "top_n": 1
+    },
+    "vmd_envelope": {
+      "K": 5,
+      "alpha": 2000,
+      "top_n": 1
+    }
+  },
+  "public_manifest": "server/tests/diagnosis/real_data/manifests/bearing.json",
+  "public_data_root": "data",
+  "public_window_seconds": 0.25,
+  "public_channel_policy": "first_original_vibration_channel",
+  "test_exposure": "Repeat 3 was read in the preceding evaluation; this is an additional fixed-config estimate, not a fresh blind test.",
+  "cwru_original_root": "D:/code/wavelet_study/dataset/CWRUbear/mat/12k Drive End Bearing Fault Data",
+  "cwru_window_seconds": 5,
+  "cwru_sample_rate_hz": 12000,
+  "cwru_characteristic_orders": {
+    "BPFO": 3.5848,
+    "BPFI": 5.4152,
+    "2BSF": 4.7135,
+    "FTF": 0.39828
+  },
+  "cwru_frequency_source": "https://engineering.case.edu/bearingdatacenter/bearing-information; drive end SKF6205 official characteristic orders; no geometry inferred"
+}

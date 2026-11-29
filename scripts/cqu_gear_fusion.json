@@ -1,0 +1,13 @@
+{
+  "output_directory": "server/tests/output/cqu_gear_methods",
+  "channels": ["1", "2", "3", "4"],
+  "methods": ["standard", "advanced"],
+  "excluded_metrics": ["na4", "nb4"],
+  "directions": ["above", "below"],
+  "threshold_quantile_count": 41,
+  "maximum_rules": 3,
+  "healthy_fpr_maximum": 0.1111111111111111,
+  "nongear_fpr_maximum": 0.3333333333333333,
+  "false_positive_penalty": 0.25,
+  "channel_methods": {"1": "standard", "2": "advanced", "3": "advanced", "4": "standard"}
+}

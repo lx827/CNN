@@ -38,5 +38,6 @@
   "validation_false_positive_penalty": 0.1,
   "output": "server/models/o9_cqu/traditional_calibration.json",
   "demo_full_record": true,
-  "neural_reference_channel": 3
+  "neural_reference_channel": 3,
+  "record_calibration_profile": "cqu_gear"
 }
