@@ -34,7 +34,7 @@ mechanics:
       reference_speed_ratio: 1.0
       analysis:
         bearing_method: ceemdan_envelope
-        gear_method: advanced
+        gear_method: standard
     '2':
       bearing_params:
         n: 8
@@ -76,7 +76,7 @@ mechanics:
       reference_speed_ratio: 2.0
       analysis:
         bearing_method: spectral_kurtosis
-        gear_method: advanced
+        gear_method: standard
 analysis:
   bearing_method: envelope
   gear_method: advanced
