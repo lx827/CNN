@@ -1,0 +1,42 @@
+{
+  "sample_rate_hz": 10000,
+  "window_seconds": 5,
+  "bearing_geometry": {
+    "n": 8,
+    "d": 6.0,
+    "D": 25.26,
+    "alpha": 0.0
+  },
+  "geometry_source": "docs/FIELD_EQUIPMENT_20261023.md: 手册几何，应用于本次同结构试验台的条件性配置",
+  "methods": {
+    "bearing": "envelope",
+    "gear": "advanced"
+  },
+  "channels": {
+    "1": {
+      "reference_speed_ratio": 1.0,
+      "input": 80,
+      "output": 40
+    },
+    "2": {
+      "reference_speed_ratio": 1.0,
+      "input": 80,
+      "output": 40
+    },
+    "3": {
+      "reference_speed_ratio": 2.0,
+      "input": 40,
+      "output": 80
+    },
+    "4": {
+      "reference_speed_ratio": 2.0,
+      "input": 40,
+      "output": 80
+    }
+  },
+  "threshold_quantile_count": 41,
+  "validation_false_positive_penalty": 0.1,
+  "output": "server/models/o9_cqu/traditional_calibration.json",
+  "demo_full_record": true,
+  "neural_reference_channel": 3
+}
