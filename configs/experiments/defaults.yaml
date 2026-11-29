@@ -1,0 +1,19 @@
+dataset_profile: cqu
+manifest: D:/code/wavelet_study/FaultDiagnosis/train/closeout/prepared/manifest.json
+data_root: data
+limit_records: null
+calibration_inputs:
+  base: server/models/o9_cqu/traditional_calibration.json
+  bearing: null
+  gear: server/tests/output/cqu_gear_methods/cqu_profiles.json
+  record: server/tests/output/cqu_gear_methods/cqu_record_profile.json
+calibration_metrics_output: server/tests/output/cqu_calibration_metrics.json
+evaluation_output: server/tests/output/cqu_traditional_test.json
+calibration_numeric_fields:
+- value
+- snr
+calibration_directions:
+- above
+- below
+target_directions:
+- above

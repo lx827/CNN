@@ -1,0 +1,50 @@
+id: hust_gearbox
+dataset_id: hust_gearbox
+label: 华中 HUSTgearbox 定轴齿轮箱
+description: 25.6 kHz Hub City M2；18/27 齿；每块连续窗口最多 1.28 秒。
+extends: ../common.yaml
+sampling:
+  sample_rate_hz: 25600
+  window_seconds: 1.28
+  units: null
+mechanics:
+  gear:
+    gear_type: fixed_axis
+    input: 18
+    output: 27
+    reference_axis: null
+  geometry_source: Hub City M2 原机械说明；18/27 齿及 1.5:1 传动比
+  conditional_geometry: true
+  prerequisites:
+  - Speed 列标定与文件名 Hz 是否参考 18 齿小轮未证实。
+  - 齿数已知；18fr 仅在 fr 是小轮机械转频时成立。
+  - 原文件八块各 32768 点，跨块连续性未证实。
+  - 故障受损齿轮位置与振动工程单位未知。
+  channels:
+    '1':
+      bearing_params: null
+      gear_teeth:
+        gear_type: fixed_axis
+        input: 18
+        output: 27
+        reference_axis: null
+      reference_speed_ratio: null
+    '2':
+      bearing_params: null
+      gear_teeth:
+        gear_type: fixed_axis
+        input: 18
+        output: 27
+        reference_axis: null
+      reference_speed_ratio: null
+    '3':
+      bearing_params: null
+      gear_teeth:
+        gear_type: fixed_axis
+        input: 18
+        output: 27
+        reference_axis: null
+      reference_speed_ratio: null
+analysis:
+  objects:
+  - gear

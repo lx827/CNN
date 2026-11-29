@@ -1,0 +1,47 @@
+id: hust_bearing
+dataset_id: hust_bearing
+label: 华中 HUSTbear 轴承
+description: 25.6 kHz 三轴同次采集；节径、Speed 单位与标定未知。
+extends: ../common.yaml
+sampling:
+  sample_rate_hz: 25600
+  units: null
+mechanics:
+  bearing_geometry:
+    n: 9
+    d: 7.94
+    D: null
+    alpha: null
+  geometry_source: 华中 HUSTbear ER-16K 原始说明；RESS 2024 DOI 10.1016/j.ress.2024.109964
+  prerequisites:
+  - 源说明 38.52 mm 标为 Shaft Diameter，不能作为已证实节径。
+  - Speed 列电信号单位和标定未知；文件名仅为标称工况。
+  - 0.5X 是中等损伤标签，不是负载比例。
+  channels:
+    '1':
+      bearing_params:
+        n: 9
+        d: 7.94
+        D: null
+        alpha: null
+      gear_teeth: null
+      reference_speed_ratio: null
+    '2':
+      bearing_params:
+        n: 9
+        d: 7.94
+        D: null
+        alpha: null
+      gear_teeth: null
+      reference_speed_ratio: null
+    '3':
+      bearing_params:
+        n: 9
+        d: 7.94
+        D: null
+        alpha: null
+      gear_teeth: null
+      reference_speed_ratio: null
+analysis:
+  objects:
+  - bearing

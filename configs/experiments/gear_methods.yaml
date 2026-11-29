@@ -1,0 +1,32 @@
+extends: defaults.yaml
+output_directory: server/tests/output/cqu_gear_methods
+methods:
+- standard
+- advanced
+threshold_quantile_count: 41
+validation_false_positive_penalty: 0.1
+public_manifest: server/tests/diagnosis/real_data/manifests/effectiveness.json
+public_baseline_windows_seconds:
+- 0
+- 10
+- 20
+public_window_seconds: 5
+public_health_margin_fraction: 0.25
+public_mad_multiplier: 3
+public_minimum_margin: 1.0e-09
+planetary_methods:
+- narrowband
+- fullband
+- highpass
+- tsa_residual
+zoom_output_points: 513
+zoom_half_width_orders: 6.25
+public_mad_normal_scale: 1.4826
+history_rpm_group_width: 100
+excluded_calibration_metrics:
+- na4
+- nb4
+public_baseline_installation_batch: 1
+planetary_auxiliary_methods:
+- sidebands
+- metrics

@@ -1,0 +1,89 @@
+id: cqu
+dataset_id: cqu
+label: 重庆大学试验台 CQU
+description: 10 kHz 原始采集前 5 秒；按本试验台通道配置机械参数与校准。
+extends: ../common.yaml
+sampling:
+  sample_rate_hz: 10000
+  window_seconds: 5.0
+  units: raw
+  preprocess: false
+mechanics:
+  bearing_geometry:
+    n: 8
+    d: 6.0
+    D: 25.26
+    alpha: 0.0
+  geometry_source: docs/FIELD_EQUIPMENT_20261023.md 手册几何；本次同结构试验台的条件性配置
+  conditional_geometry: true
+  gear:
+    gear_type: fixed_axis
+    input: 80
+    output: 40
+  channels:
+    '1':
+      bearing_params:
+        n: 8
+        d: 6.0
+        D: 25.26
+        alpha: 0.0
+      gear_teeth:
+        gear_type: fixed_axis
+        input: 80
+        output: 40
+      reference_speed_ratio: 1.0
+      analysis:
+        bearing_method: ceemdan_envelope
+        gear_method: advanced
+    '2':
+      bearing_params:
+        n: 8
+        d: 6.0
+        D: 25.26
+        alpha: 0.0
+      gear_teeth:
+        gear_type: fixed_axis
+        input: 80
+        output: 40
+      reference_speed_ratio: 1.0
+      analysis:
+        bearing_method: med
+        gear_method: advanced
+    '3':
+      bearing_params:
+        n: 8
+        d: 6.0
+        D: 25.26
+        alpha: 0.0
+      gear_teeth:
+        gear_type: fixed_axis
+        input: 40
+        output: 80
+      reference_speed_ratio: 2.0
+      analysis:
+        bearing_method: dwt
+        gear_method: advanced
+    '4':
+      bearing_params:
+        n: 8
+        d: 6.0
+        D: 25.26
+        alpha: 0.0
+      gear_teeth:
+        gear_type: fixed_axis
+        input: 40
+        output: 80
+      reference_speed_ratio: 2.0
+      analysis:
+        bearing_method: spectral_kurtosis
+        gear_method: advanced
+analysis:
+  bearing_method: envelope
+  gear_method: advanced
+  objects:
+  - bearing
+  - gear
+calibration:
+  artifact: server/models/o9_cqu/traditional_calibration.json
+  channel_profile_template: cqu_ch{channel}
+  record_profile: cqu_gear
