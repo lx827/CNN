@@ -23,6 +23,8 @@
       </el-text>
     </div>
 
+    <NeuralPrediction :result="data.neural_prediction" />
+
     <!-- 时域特征 -->
     <div class="detail-group" v-if="data.time_features">
       <div class="group-title">⏱ 时域特征</div>
@@ -104,6 +106,7 @@
 import { computed } from 'vue'
 import PlanetaryResult from './research/PlanetaryResult.vue'
 import DiagnosisCoverage from './DiagnosisCoverage.vue'
+import NeuralPrediction from './NeuralPrediction.vue'
 import {
   bearingEvaluationIndicators,
   scScohEntries,

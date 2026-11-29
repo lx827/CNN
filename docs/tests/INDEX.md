@@ -188,3 +188,9 @@ npm run build
 ## 原生性能修复的定向回归
 
 PR #149 的回归沿实际入口验证 STFT 奇偶窗口与零重叠尾帧、跨信号 EMD 工作区复用，以及谱峭度在极小/极大有限幅值下的缩放不变性。既有 `compute/tests/test_native_numeric.py`、`compute/tests/test_native_diagnostic.py` 和原生 numeric/emd/diagnostic 契约包含这些向量。`compute/tests/native/cache_contract.cpp` 另验证组合长度的有界缓存复用、逐出及 owner 生命周期，随原生 CTest 一起构建运行；不以计时阈值作为正确性测试。
+
+## CQU结题模型与传统校准
+
+`server/tests/nn_cpu_smoke.py --manifest <训练库manifest.json>`以原始CQU验证记录检查单会话首载、单核亲和、并发串行、实际推理和内存，不训练、不读取测试。模型由数据持有人放入本地忽略目录；无模型的通用CI不运行此入口。
+
+`scripts/calibrate_cqu.py --manifest <路径>`只读取CQU编号1/2，首5秒提取既有轴承/定轴Pipeline指标并保存规则；`scripts/evaluate_cqu_calibration.py --manifest <路径>`固定规则后独立读取编号3一次。输出在server/tests/output，制品在server/models/o9_cqu，均不入Git。现场规则不外推为公开数据通用阈值。

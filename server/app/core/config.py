@@ -8,6 +8,7 @@
 """
 
 import os
+from pathlib import Path
 from dotenv import load_dotenv
 
 # 加载 .env 文件（如果存在）
@@ -69,9 +70,14 @@ DEVICE_ID = "WTG-001"
 DEVICE_NAME = "风机齿轮箱 #1"
 
 # ========== 神经网络配置 ==========
-# 是否启用神经网络预测（需要训练好模型并放到指定路径）
 NN_ENABLED = os.getenv("NN_ENABLED", "false").lower() in ("true", "1", "yes")
-NN_MODEL_PATH = os.getenv("NN_MODEL_PATH", "./models/turbine_fault_model.onnx")
+_NN_DIRECTORY = Path(__file__).resolve().parents[2] / "models" / "o9_cqu"
+NN_MODEL_PATH = Path(os.getenv("NN_MODEL_PATH", str(_NN_DIRECTORY / "model.onnx")))
+NN_METADATA_PATH = Path(os.getenv("NN_METADATA_PATH", str(NN_MODEL_PATH.with_suffix(".json"))))
+NN_BATCH_SIZE = int(os.getenv("NN_BATCH_SIZE", "8"))
+NN_THREADS = 1  # 云端推理固定单核，环境变量不得扩大线程数
+NN_MAX_WINDOWS_PER_CHANNEL = int(os.getenv("NN_MAX_WINDOWS_PER_CHANNEL", "64"))
+DIAGNOSIS_CALIBRATION_PATH = Path(os.getenv("DIAGNOSIS_CALIBRATION_PATH", str(_NN_DIRECTORY / "traditional_calibration.json")))
 
 # ========== 认证配置 ==========
 # 网页访问密码（通过 .env 修改，默认为 admin123）

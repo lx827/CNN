@@ -829,3 +829,7 @@ import {
 **适配点**：FftEnvelopeSection/Comprehensive/详情/研究单方法以 bearingDiagnosis 只读派生指标；诊断文字、颜色、分数及 coverage 统一由 getDiagnosisView/DiagnosisCoverage 展示。EnsembleResultPanels 读 Evidence、依赖融合与扣分，不再读 strongest_score 投票协议。纯 bearingMethodLabel 位于工具模块，展示组件不因取方法名间接加载浏览器请求客户端。
 
 **回归测试约定**：`tests/dashboard_lifecycle.test.cjs`、`tests/monitor_lifecycle.test.cjs` 在同一 VM 上下文装载 composable 源码并以空壳桩替换子组件标识符,断言语义与拆分前一致;修改 composable 时两套测试必须保持全绿。`tests/bearing_contract.test.cjs` 直接验证结构化包络图 option、轴承/SC/齿轮标注与汇总，并通过 SFC 编译后的 `setup` 验证 `DiagnosisDetail` 和 `SingleResultPanels` 的派生数据；修改轴承响应读取逻辑后必须运行该测试及完整 `node --test tests/*.test.cjs`。
+
+## 神经网络附加快照
+
+既有getChannelDiagnosis与reanalyzeBatch结果包含可选neural_prediction；组件只显示实际返回结果，字段语义见[后端API](../api/backend_api.md)。未新增独立推理端点。

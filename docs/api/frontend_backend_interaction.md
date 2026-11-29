@@ -238,3 +238,7 @@ Research EnsembleResultPanels 展示对象 Evidence/依赖组/支持量/冲突/�
 
 *文档生成时间：2026-05-17*
 *维护者：AI Agent（修改 API 时请务必同步更新）*
+
+## O9模型展示（2026-11-30）
+
+DataView既有通道诊断读取/重分析链路消费neural_prediction，DiagnosisDetail内的NeuralPrediction展示故障类型、前三项余弦相似度、窗数和EMA轮次。关闭或历史无模型结果时不显示该区域；长度不足时显示需要更长区间。继续显示同快照的传统Evidence与健康度，不把余弦分数转成概率。

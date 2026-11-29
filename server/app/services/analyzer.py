@@ -1,15 +1,17 @@
 """后台设备编排：按真实通道号运行对象诊断并保留每个局部评估。"""
 
 from __future__ import annotations
+
 import re
 from dataclasses import replace
 
 from app.core.config import ANALYZE_DENOISE_METHOD
 from app.services.diagnosis import DiagnosisEngine
+from app.services.diagnosis.adapters import combine_method_results, unavailable_result
 from app.services.diagnosis.assessment import assess_evidence
-from app.services.diagnosis.adapters import unavailable_result, combine_method_results
 from app.services.diagnosis.domain import DiagnosisKey, Evidence
 from app.services.diagnosis.gear.planetary import gear_config_for_channel
+from app.services.nn_predictor import predict as predict_neural
 
 
 def channel_number(value):
@@ -35,6 +37,12 @@ def analyze_device(
     device_id = getattr(device, "device_id", "interactive")
     channels, combined = {}, {}
     raw_bearing = getattr(device, "bearing_params", None) or {}
+    reference = raw_bearing.get("neural_reference_channel")
+    neural = predict_neural(
+        channels_data,
+        sample_rate,
+        summary_channel=f"ch{reference}" if reference else None,
+    )
     for channel_key, signal in sorted(
         channels_data.items(), key=lambda item: channel_number(item[0])
     ):
@@ -45,6 +53,11 @@ def analyze_device(
             else raw_bearing
         )
         gear = gear_config_for_channel(getattr(device, "gear_teeth", None), channel)
+        # 传入转频以设备配置的参考轴为准，各测点显式给出相对轴速。
+        ratio = bearing.get(
+            "reference_speed_ratio", gear.get("reference_speed_ratio", 1.0)
+        )
+        channel_rot_freq = rot_freq * float(ratio) if rot_freq is not None else None
         key = DiagnosisKey(device_id, batch_index, channel, denoise)
         try:
             engine = DiagnosisEngine(
@@ -54,7 +67,7 @@ def analyze_device(
                 diagnosis_key=key,
             )
             result = engine.analyze_research_ensemble(
-                signal, sample_rate, rot_freq=rot_freq, profile="runtime"
+                signal, sample_rate, rot_freq=channel_rot_freq, profile="runtime"
             )
         except Exception as exc:
             # 单个坏通道保留未知评估，不能清空其他通道的有效结果。
@@ -75,6 +88,8 @@ def analyze_device(
                 ),
             }
             result = {**combine_method_results(local), **local, "reason": str(exc)}
+        if neural is not None:
+            result["neural_prediction"] = neural["channels"][channel_key]
         channels[f"ch{channel}"] = result
         for evaluation in result["evaluations"]:
             scoped_id = f"ch{channel}/{evaluation['object_id']}"
@@ -87,6 +102,7 @@ def analyze_device(
     return {
         **assessment,
         "channels": channels,
+        "neural_prediction": neural,
         "rot_freq": rot_freq,
         "aggregation": {
             "policy": "worst_valid_object_conclusion_with_partial_coverage",

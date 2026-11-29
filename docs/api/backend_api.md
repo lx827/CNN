@@ -1053,3 +1053,7 @@ WS /ws/acquisition/sessions/{session_id}/view?token={token}
 | `getDeviceBatches` | `api/data.js` | `GET /api/data/{device_id}/batches` |
 | `getCollectionHistory` | `api/system.js` | `GET /api/collect/history` |
 | `createAcquisition` / `getAcquisition` / `stopAcquisition` / `getAcquisitionAnalysis` / `getAcquisitionWaveform` | `api/acquisition.js` | `POST/GET /api/acquisition/jobs*`（回放任务族） |
+
+## 联合模型附加结果（2026-11-30）
+
+现有通道诊断GET、批次重分析响应和diagnosis_update事件的诊断快照新增可选`neural_prediction`。其中evaluation_status为evaluated/not_evaluable，成功时包含prediction、prediction_zh、class_id、cosine_score、score_type=cosine_similarity、window_count、training_epoch及ranking（class_name/label/score）。批次摘要还含channels（每通道相同格式）、summary_channels及真实/模型采样率。模型关闭时为null；此字段不替代传统诊断状态或健康度。
