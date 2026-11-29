@@ -833,3 +833,9 @@ import {
 ## 神经网络附加快照
 
 既有getChannelDiagnosis与reanalyzeBatch结果包含可选neural_prediction；组件只显示实际返回结果，字段语义见[后端API](../api/backend_api.md)。未新增独立推理端点。
+
+### 方法评估与校准原始读数
+
+`getChannelFullAnalysis` 传递 `denoise` 和可选 `rot_freq_hz`，与后端完整分析接口保持一致。方法级、齿轮级和汇总页面使用 `evaluation.indicators` 读取当前阈值证据；校准前指标只从 `calibration.original_indicators` 读取并单独标注。
+
+批次校准显示使用 `getChannelDiagnosis(device,batch,0,{denoise_method:"none"})`，独立于当前通道缓存。channel=0 响应中的 `record_calibration` 只解释批次 gear 结论，各通道明细仍使用真实通道号。

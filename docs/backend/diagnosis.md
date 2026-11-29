@@ -77,6 +77,16 @@ assessment 精确消费对象评估的布尔结论，不直接以原始无阈值
 
 测点bearing/gear配置中的reference_speed_ratio把调用方的参考轴转频换算成本通道轴转频；缺显式转速时继续使用各通道实际估计。CQU的1/2为1倍、3/4为2倍；本通道齿轮参考齿数分别为80/40，啮合频率一致。
 
-CQU现场阈值由`scripts/calibrate_cqu.py`读取编号1/2的170组、四测点的首5秒原始counts拟合。每对象选择已有Pipeline的一项可评估指标，阈值仅由训练记录拟合，方向/指标在验证集选择；`calibration_profile`显式绑定设备测点。原始指标、规则、阈值与选择成绩均保留，不重复FFT。规则只给异常提示，未从二分类标签推导故障严重度。手册轴承几何为条件性配置，不声称逐位置安装已核实。固定后编号3独立评价一次；传统二分类结果不与神经网络13分类成绩混写。公开定轴/行星数据继续各自使用机械前提，不套用CQU阈值。
+CQU现场规则按方法绑定：`scripts/cqu_bearing_methods.py`运行13个轴承方法（MCKD四目标展开为16候选），`scripts/cqu_gear_methods.py`分别运行standard/advanced，`scripts/cqu_gear_fusion.py`选择有限三条记录级OR；`scripts/build_cqu_calibration.py`只合并已冻结制品。阈值来自编号1，方法、方向与固定融合来自编号2。编号3此前已读，本轮结果是研发效果估计，不能重新称全新盲测。每通道profile包含各方法规则及validation选出的default_method；runtime使用默认方法，balanced/exhaustive不再被校准配置缩成两算法。未标定方法继续返回原生评估，不套其他方法阈值。
+
+冻结规则明确10kHz首5秒原始counts、preprocess=false、denoise_method=none；Engine消费实际bearing_options。其他采样率、窗口或去噪不套本次规则。原始指标和原阈值保留在calibration.original_indicators，当前结论只消费evaluation.indicators。有限统计项不因没有evaluable/status字段而丢失；已明确不可评估的物理指标仍保留unknown。轴承泛异常与BPFO/BPFI/BSF/FTF目标规则分别保留；泛异常不伪造损伤子类型，目标阈值方向为above。手册几何仍为条件性配置，公开源使用自己的物理前提。
 
 现场规则是基线，测试尚有误报漏报；不得把模型100%的CQU记录分类成绩描述成传统方法效果。复现、加载、演示导入见[部署指南](../部署指南.md)。
+
+## 批次齿轮记录校准
+
+设备 `gear_teeth` 顶层的 `record_calibration_profile` 显式选择冻结的跨通道规则，默认只用于 `none` 预处理。各测点仍完整运行并保留独立诊断和原始指标；批次编排另从指定测点、指定方法读取指标，按方案中冻结的三条规则做 OR。任一规则阳性即形成批次齿轮预警；判为阴性要求所有规则可评估且均阴性。没有阳性且存在不可评估项时保持 unknown。
+
+应用记录校准时，每条规则的 Evidence 和对象继续保留 `chN/gear` 真实测点身份，不跨通道做同对象 D-S 融合；批次聚合只纳入冻结规则选定的齿轮对象与全部轴承对象，按最严重有效结论形成摘要，齿轮部分等价于固定规则 OR。`channels` 中的局部结论保持独立。响应附 `record_calibration`：profile、object_ids、含 channel/method/metric/field/direction/threshold/value/warning/evaluable 的 rules，以及规则选取语境 selection。批次缓存使用 channel=0；展示按 object_ids 定位所选齿轮对象，不能冒充当前选中通道的结论。
+
+冻结的 CQU 方法校准使用 raw counts 首 5 秒；诊断 HTTP 边界默认直接交付截取原始数据，由引擎按匹配规则决定是否执行预处理。显式线性去趋势请求仅移除本次局部校准 profile，设备持久化配置不变。研究 runtime 与单方法使用相同表示契约，短窗口不套完整 5 秒的冻结阈值。

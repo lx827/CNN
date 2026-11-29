@@ -377,3 +377,13 @@ Research 的单方法/all/ensemble 结果直接读顶层完整 Domain；局部�
 ## 联合模型诊断
 
 DiagnosisDetail组合NeuralPrediction展示同一诊断快照的neural_prediction，沿用通道诊断加载与重分析请求。模型相似度和传统诊断各自呈现，模型不足整窗时显示长度提示。
+
+### 校准证据展示
+
+`CalibrationEvidence.vue` 供研究单方法、数据页齿轮面板和诊断明细复用，显示实际校准规则，并在折叠区保留校准前读数。各面板的显著性和告警汇总统一消费 `evaluation.indicators`，不再用齿轮顶层旧指标覆盖当前校准评估。
+
+校准面板逐项显示主规则与附加规则，并明确“任一成立”组合语义；目标规则单独显示阈值和当前评估。`calibrated_gear` 显示为“齿轮校准异常”。`wavelet_lms` 选择项显示“小波+归一化LMS”。
+
+`RecordCalibrationEvidence.vue` 在批次页面和收到批次 payload 的诊断明细中展示跨测点 gear 校准：显示每条冻结规则的来源通道、方法、阈值、本批次读数与可评估性，并明确 OR 语义。`useDataView` 把 channel=0/none 缓存保存到独立的 `batchDiagnosisData`，不覆盖当前通道的 `diagnosisDetailData`。
+
+批次校准面板按 `record_calibration.object_ids`（或 rules 的来源通道）定位 `chN/gear` 对象；任一有效 warning/fault 显示最严重异常，全部对象有效且 normal 才显示正常，否则显示不可判定。它不寻找一个虚构的跨通道 gear 对象。
