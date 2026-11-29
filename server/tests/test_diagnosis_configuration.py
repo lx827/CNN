@@ -76,6 +76,14 @@ class DiagnosisConfigurationIntegrationTest(unittest.TestCase):
         self.assertEqual(engine.gear_teeth["calibration_profile"], "cqu_ch3")
         self.assertTrue(Path(engine.gear_teeth["calibration_artifact"]).is_absolute())
 
+    def test_cqu_runtime_methods_preserve_all_frozen_channel_selections(self):
+        from app.services.diagnosis.calibration import calibrated_default_method
+
+        for channel in range(1, 5):
+            engine = DiagnosisEngine(dataset_profile="cqu", diagnosis_key=DiagnosisKey("D", 1, channel, "none"))
+            self.assertEqual(engine.bearing_method.value, calibrated_default_method(engine.bearing_params, "bearing"))
+            self.assertEqual(engine.gear_method.value, calibrated_default_method(engine.gear_teeth, "gear"))
+
     def test_non_cqu_source_clears_stale_cqu_calibration_without_loading_artifact(self):
         stale = {"calibration_profile": "cqu_ch1", "calibration_artifact": "missing-cqu.json", "record_calibration_profile": "cqu_gear"}
         _, bearing, gear = resolve_configuration("hust_gearbox", stale, stale)
