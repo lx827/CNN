@@ -189,6 +189,7 @@ export function useDataView() {
   const showDiagnosisDetail = ref(false)
   const loadingDiagnosisDetail = ref(false)
   const diagnosisDetailData = ref(null)
+  const batchDiagnosisData = ref(null)
 
   // 特征频率标注（从诊断缓存提取，用于 FFT/包络谱 markLine）
   const faultFreqAnnotations = ref(null)
@@ -244,7 +245,7 @@ export function useDataView() {
     for (const [methodKey, result] of Object.entries(fullAnalysisData.value.gear_results)) {
       if (result.error) continue
       const alerts = []
-      const indicators = result.fault_indicators || {}
+      const indicators = result.evaluation?.indicators || {}
       for (const [iname, info] of Object.entries(indicators)) {
         if (typeof info === 'object') {
           if (info.critical) alerts.push({ indicator: iname, level: 'critical' })
@@ -350,12 +351,25 @@ export function useDataView() {
     }
   }
 
+  const loadBatchDiagnosis = async () => {
+    try {
+      const res = await getChannelDiagnosis(
+        selectedDevice.value.device_id, selectedBatch.value.batch_index, 0,
+        { denoise_method: 'none' },
+      )
+      batchDiagnosisData.value = res.data || null
+    } catch (error) {
+      if (error.response?.status !== 404) ElMessage.error(formatErrorMessage(error, '加载批次诊断失败'))
+    }
+  }
+
   const selectBatch = (device, batch) => {
     // 重置按需计算状态
     resetComputedState()
 
     selectedDevice.value = device
     selectedBatch.value = batch
+    batchDiagnosisData.value = null
     // 通道选项按该批次实际存储的通道数决定（旧批次可能是3通道，新批次可能是2通道）
     channelOptions.value = batch.channels?.length
       ? [...batch.channels]
@@ -366,6 +380,7 @@ export function useDataView() {
       loadTimeDomain()
       // 自动加载数据库中已保存的转频（阶次追踪权威值）
       loadSavedRotFreq()
+      loadBatchDiagnosis()
     })
   }
 
@@ -406,8 +421,8 @@ export function useDataView() {
     annotations.push(...bearingFrequencyAnnotations(bearingResult))
 
     // 齿轮特征频率
-    const gearSource = engineResult.gear?.fault_indicators
-      || Object.values(engineResult.gear_results || {})[0]?.fault_indicators
+    const gearSource = engineResult.gear?.evaluation?.indicators
+      || Object.values(engineResult.gear_results || {})[0]?.evaluation?.indicators
     if (gearSource) {
       for (const [name, info] of Object.entries(gearSource)) {
         if (info && typeof info === 'object') {
@@ -1231,6 +1246,7 @@ export function useDataView() {
         if (device && batch) selectBatch(device, batch)
       } else {
         Object.assign(selectedBatch.value, d)
+        batchDiagnosisData.value = d
         diagnosisDetailData.value = d.channels?.[`ch${selectedChannel.value}`] || null
       }
       return true
@@ -1397,7 +1413,7 @@ export function useDataView() {
     statsData, orderData, cepstrumData, gearData, envelopeData,
     computedFullAnalysis, loadingFullAnalysis, fullAnalysisData, fullAnalysisDenoise,
     computedStrategyAnalyze, loadingStrategyAnalyze, strategyAnalyzeData, analyzeDenoise,
-    showDiagnosisDetail, loadingDiagnosisDetail, diagnosisDetailData, faultFreqAnnotations,
+    showDiagnosisDetail, loadingDiagnosisDetail, diagnosisDetailData, batchDiagnosisData, faultFreqAnnotations,
     statsWindowSize, statsStep, stftNperseg, stftNoverlap,
     orderFreqMin, orderFreqMax, orderSamplesPerRev, cepstrumMaxQuefrency,
     bearingSummaryTable, gearSummaryTable, diagnosisDesc,

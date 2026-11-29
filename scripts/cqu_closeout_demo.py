@@ -1,4 +1,4 @@
-"""准备或导入CQU验证记录演示包；不读取测试编号，不覆盖已有业务数据。"""
+"""准备或导入CQU验证记录演示包；不读取测试编号；显式refresh时更新演示参数并追加诊断，保留原波形和历史。"""
 
 import argparse
 import json
@@ -59,98 +59,61 @@ def cfg_label(label, manifest):
     return manifest["config"]["class_names_zh"][manifest["class_mapping"][label]]
 
 
-def register(bundle_dir):
+def register(bundle_dir, config_path, refresh=False):
     from app.database import Base, SessionLocal, engine
     from app.models import Device, SensorData
     from app.services.analyzer import analyze_device
     from app.services.diagnosis_store import save_batch
 
     bundle = json.loads((bundle_dir / "bundle.json").read_text(encoding="utf-8"))
-    cfg = bundle["config"]
+    cfg = json.loads(config_path.read_text(encoding="utf-8-sig"))
     Base.metadata.create_all(engine)
     outcomes = []
     with SessionLocal() as db:
         for item in bundle["records"]:
-            existing = (
-                db.query(Device).filter(Device.device_id == item["device_id"]).first()
-            )
-            if existing is not None:
+            existing = db.query(Device).filter(Device.device_id == item["device_id"]).first()
+            if existing is not None and not refresh:
                 print(f"已存在，保留原记录: {item['device_id']}")
                 continue
             bearings = {
-                ch: {
-                    **cfg["bearing_geometry"],
-                    "reference_speed_ratio": v["reference_speed_ratio"],
-                    "calibration_profile": f"cqu_ch{ch}",
-                }
-                for ch, v in cfg["channels"].items()
+                ch: {**cfg["bearing_geometry"], "reference_speed_ratio": values["reference_speed_ratio"], "calibration_profile": f"cqu_ch{ch}"}
+                for ch, values in cfg["channels"].items()
             }
-            gears = {
-                ch: {**v, "calibration_profile": f"cqu_ch{ch}"}
-                for ch, v in cfg["channels"].items()
-            }
+            gears = {ch: {**values, "calibration_profile": f"cqu_ch{ch}"} for ch, values in cfg["channels"].items()}
+            gears["record_calibration_profile"] = cfg["record_calibration_profile"]
             bearings["neural_reference_channel"] = cfg["neural_reference_channel"]
-            device = Device(
-                device_id=item["device_id"],
-                name=item["name"],
-                location=item["record_id"],
-                channel_count=len(cfg["channels"]),
-                sample_rate=item["sample_rate_hz"],
-                bearing_params=bearings,
-                gear_teeth=gears,
-                channel_names={ch: f"测点6-{ch}" for ch in cfg["channels"]},
-                is_online=0,
+            device = existing if existing is not None else Device(
+                device_id=item["device_id"], name=item["name"], location=item["record_id"],
+                channel_count=len(cfg["channels"]), sample_rate=item["sample_rate_hz"],
+                channel_names={ch: f"测点6-{ch}" for ch in cfg["channels"]}, is_online=0,
             )
+            device.bearing_params = bearings
+            device.gear_teeth = gears
             db.add(device)
             path = (bundle_dir / item["counts_file"]).resolve()
-            matrix = np.memmap(path, dtype="<i4", mode="r").reshape(-1, 4)
-            signals = {
-                f"ch{ch}": matrix[:, int(ch) - 1].astype(float)
-                for ch in cfg["channels"]
-            }
-            for ch in cfg["channels"]:
-                db.add(
-                    SensorData(
-                        device_id=device.device_id,
-                        batch_index=101,
-                        channel=int(ch),
-                        sample_rate=item["sample_rate_hz"],
-                        is_special=1,
-                        is_analyzed=1,
-                        data={
-                            "kind": "dc24_counts",
-                            "job_id": item["record_id"],
-                            "path": str(path),
-                            "start_sample": 0,
-                            "end_sample": len(matrix),
-                        },
-                    )
-                )
-            result = analyze_device(
-                signals,
-                item["sample_rate_hz"],
-                device,
-                item["motor_rpm"] / 60,
-                "none",
-                101,
-            )
+            matrix = np.memmap(path, dtype="<i4", mode="r").reshape(-1, len(cfg["channels"]))
+            signals = {f"ch{ch}": matrix[:, int(ch)-1].astype(float) for ch in cfg["channels"]}
+            if existing is None:
+                for ch in cfg["channels"]:
+                    db.add(SensorData(
+                        device_id=device.device_id, batch_index=101, channel=int(ch),
+                        sample_rate=item["sample_rate_hz"], is_special=1, is_analyzed=1,
+                        data={"kind": "dc24_counts", "job_id": item["record_id"], "path": str(path), "start_sample": 0, "end_sample": len(matrix)},
+                    ))
+            result = analyze_device(signals, item["sample_rate_hz"], device, item["motor_rpm"]/60, "none", 101)
             save_batch(db, device.device_id, 101, "none", result)
             db.commit()
-            outcomes.append(
-                {
-                    "device_id": device.device_id,
-                    "expected_label": item["expected_label"],
-                    "record_prediction": result["neural_prediction"]["prediction"],
-                    "channel3_prediction": result["channels"]["ch3"][
-                        "neural_prediction"
-                    ]["prediction"],
-                    "traditional_conclusion": result["diagnosis_conclusion"],
-                }
-            )
-    (bundle_dir / "registration_results.json").write_text(
-        json.dumps(outcomes, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
-    print(json.dumps(outcomes, ensure_ascii=False, indent=2))
+            neural = result["neural_prediction"]
+            outcomes.append({
+                "device_id": device.device_id, "expected_label": item["expected_label"],
+                "record_prediction": neural["prediction"] if neural else None,
+                "channel3_prediction": result["channels"]["ch3"]["neural_prediction"]["prediction"] if neural else None,
+                "traditional_conclusion": result["diagnosis_conclusion"],
+                "record_calibration": result["record_calibration"],
+            })
+            print(f"诊断已保存: {device.device_id} {result['diagnosis_conclusion']}", flush=True)
+    (bundle_dir / "registration_results.json").write_text(json.dumps(outcomes, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"已处理{len(outcomes)}个验证演示设备；原始SensorData未重复导入。")
 
 
 def main():
@@ -161,11 +124,12 @@ def main():
     )
     parser.add_argument("--bundle", type=Path, default=ROOT / "data/cqu_closeout_demo")
     parser.add_argument("--register", action="store_true")
+    parser.add_argument("--refresh-diagnostics", action="store_true", help="更新已存在的CQU演示设备参数并追加本次诊断，不重复导入波形")
     args = parser.parse_args()
     if args.prepare:
         prepare(args.prepare, args.config, args.bundle)
     if args.register:
-        register(args.bundle)
+        register(args.bundle, args.config, args.refresh_diagnostics)
 
 
 if __name__ == "__main__":

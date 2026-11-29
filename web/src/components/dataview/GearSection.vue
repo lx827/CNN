@@ -31,6 +31,7 @@
       <div v-if="computedGear && gearData" class="gear-info">
         <el-tag :type="getDiagnosisView(gearData).tagType">齿轮诊断：{{ getDiagnosisView(gearData).label }}</el-tag>
         <DiagnosisCoverage :result="gearData" />
+        <CalibrationEvidence :result="gearData" />
         <el-alert
           v-if="gearData.tsa_status === 'not_evaluable' || unavailableMetricReason"
           :title="unavailableMetricReason || gearData.tsa_reason"
@@ -101,6 +102,7 @@
 import { computed } from 'vue'
 import { getDiagnosisView } from '../../utils/diagnosisStatus'
 import DiagnosisCoverage from '../DiagnosisCoverage.vue'
+import CalibrationEvidence from '../CalibrationEvidence.vue'
 
 const props = defineProps({
   computedGear: { type: Boolean, default: false },
@@ -112,7 +114,7 @@ const props = defineProps({
 const gearMethod = defineModel('gearMethod', { type: String, default: 'standard' })
 
 const indicatorType = (name) => {
-  const indicator = props.gearData?.fault_indicators?.[name]
+  const indicator = props.gearData?.evaluation?.indicators?.[name]
   if (indicator?.critical) return 'danger'
   if (indicator?.warning) return 'warning'
   return 'info'

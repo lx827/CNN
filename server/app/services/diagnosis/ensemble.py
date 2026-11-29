@@ -9,7 +9,7 @@ import numpy as np
 
 from .adapters import combine_method_results
 from .assessment import SEVERITY
-from .calibration import profiles as calibration_profiles
+from .calibration import calibrated_default_method
 from .domain import DiagnosisConclusion, DiagnosisKey
 from .engine import BearingMethod, DenoiseMethod, DiagnosisEngine, GearMethod
 from .features import compute_time_features
@@ -111,12 +111,13 @@ def run_research_ensemble(
         raise ValueError("invalid_sample_rate")
     arr = arr[: int(fs * min(max_seconds or 5.0, 5.0))]
     config = _profile_config(profile, denoise_method)
-    calibrated_bearing = (bearing_params or {}).get("calibration_profile")
-    calibrated_gear = (gear_teeth or {}).get("calibration_profile")
-    if calibrated_bearing:
-        config["bearing"] = [BearingMethod(calibration_profiles()[calibrated_bearing]["bearing"]["method"])]
-    if calibrated_gear:
-        config["gear"] = [GearMethod(calibration_profiles()[calibrated_gear]["gear"]["method"])]
+    if profile == "runtime":
+        bearing_method = calibrated_default_method(bearing_params, "bearing")
+        gear_method = calibrated_default_method(gear_teeth, "gear")
+        if bearing_method:
+            config["bearing"] = [BearingMethod(bearing_method)]
+        if gear_method:
+            config["gear"] = [GearMethod(gear_method)]
     key = diagnosis_key or DiagnosisKey("interactive", 1, 1, denoise_method)
     bearing_results, gear_results = {}, {}
     selected_bearing = bool(bearing_params) or not gear_teeth

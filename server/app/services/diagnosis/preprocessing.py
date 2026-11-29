@@ -101,7 +101,7 @@ def cascade_wavelet_lms(
     lms_delay: int = 1,
 ) -> Tuple[np.ndarray, Dict]:
     """
-    小波 + LMS 级联联合降噪
+    小波 + 归一化 LMS（NLMS）级联联合降噪
 
     docs/算法原理.md §4.2.5 推荐组合：
     "强脉冲型干扰：LMS + 中值滤波"
@@ -109,7 +109,8 @@ def cascade_wavelet_lms(
 
     算法流程：
     1. 小波阈值去噪 → 去除宽带噪声
-    2. LMS 自适应滤波 → 去除与小波去噪后残留相关的周期性噪声
+    2. NLMS 按每个延迟参考向量的能量归一化更新，保留输入量纲，
+       避免固定 LMS 步长随原始 counts 幅值平方放大。
 
     Args:
         signal: 输入信号
@@ -117,13 +118,13 @@ def cascade_wavelet_lms(
         wavelet_level: 分解层数
         wavelet_mode: 阈值模式
         lms_filter_len: LMS 滤波器长度
-        lms_step_size: LMS 步长
+        lms_step_size: NLMS 无量纲步长（参考能量归一化前）
         lms_delay: LMS 参考延迟
 
     Returns:
         (去噪信号, 元信息字典)
     """
-    from .lms_filter import lms_filter
+    from .lms_filter import nlms_filter
 
     arr = np.array(signal, dtype=np.float64)
 
@@ -132,8 +133,8 @@ def cascade_wavelet_lms(
         arr, wavelet=wavelet, level=wavelet_level, threshold_mode=wavelet_mode
     )
 
-    # Step 2: LMS 自适应滤波
-    lms_result, lms_info = lms_filter(
+    # Step 2: NLMS 每步按参考能量归一化；直接执行，不以失败作为切换条件。
+    lms_result, lms_info = nlms_filter(
         wavelet_result,
         filter_len=lms_filter_len,
         step_size=lms_step_size,
@@ -146,7 +147,9 @@ def cascade_wavelet_lms(
     noise_reduction = float(np.var(arr) / (np.var(lms_result) + 1e-12))
 
     return lms_result, {
+        **lms_info,
         "method": "cascade_wavelet_lms",
+        "adaptive_algorithm": "NLMS",
         "wavelet": wavelet,
         "wavelet_mode": wavelet_mode,
         "lms_filter_len": lms_filter_len,
@@ -154,7 +157,6 @@ def cascade_wavelet_lms(
         "kurtosis_before": round(kurt_before, 4),
         "kurtosis_after_cascade": round(kurt_final, 4),
         "noise_reduction_ratio": round(noise_reduction, 4),
-        **lms_info,
     }
 
 

@@ -158,6 +158,7 @@ def adapt_method_result(
                     "planetary_baseline"
                     if method == "planetary_gear"
                     else {
+                        "calibrated_gear": "gear_calibrated",
                         "ser": "gear_ser",
                         "sideband_count": "gear_sideband",
                         "fm0": "gear_fm0",

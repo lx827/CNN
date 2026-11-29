@@ -192,6 +192,11 @@ class DecompositionBusinessTest(unittest.TestCase):
         second = ceemdan_bearing_analysis(
             signal(256), FS, max_imfs=3, ensemble_size=3, seed=17
         )
+        first_spectrum = first.pop("native_spectrum")
+        second_spectrum = second.pop("native_spectrum")
+        np.testing.assert_array_equal(first_spectrum.frequency_hz, second_spectrum.frequency_hz)
+        np.testing.assert_array_equal(first_spectrum.amplitude, second_spectrum.amplitude)
+        self.assertEqual(first_spectrum.scaling, second_spectrum.scaling)
         self.assertEqual(first, second)
         self.assertEqual(first["seed"], 17)
 

@@ -68,7 +68,8 @@ const scScohResult = () => ({
 
 const gearResult = () => ({
   ser: 4.2,
-  fault_indicators: { ser: { value: 4.2, critical: true, warning: true } },
+  evaluation: { indicators: { ser: { value: 4.2, critical: true, warning: true } } },
+  fault_indicators: { ser: { value: 99, critical: false, warning: false } },
 })
 
 function composableContext(extra = {}) {
@@ -210,7 +211,7 @@ test('SC/SCoh 无包络谱时保留专属指标标注，不构造空图表', asy
   }))), [{ name: 'BPFI', freq: 90, type: 'bearing_sc_scoh', detected: true }])
 })
 
-test('DataView 轴承汇总使用新指标，齿轮汇总继续使用旧 fault_indicators', async () => {
+test('DataView 轴承汇总使用新指标，齿轮汇总使用当前 evaluation', async () => {
   const state = await loadDataView()
   state.fullAnalysisData.value = {
     bearing_results: { envelope: envelopeResult(), sc_scoh: scScohResult() },
@@ -227,10 +228,10 @@ test('DataView 轴承汇总使用新指标，齿轮汇总继续使用旧 fault_i
   assert.deepEqual(plain(state.gearSummaryTable.value[0].alerts), [{ indicator: 'ser', level: 'critical' }])
 })
 
-test('策略诊断同时保留轴承 evaluation 标注和齿轮旧字段标注', async () => {
+test('策略诊断同时保留轴承 evaluation 标注和齿轮当前评估标注', async () => {
   const response = {
     bearing: envelopeResult(),
-    gear: { fault_indicators: { mesh: { frequency_hz: 125, critical: true } } },
+    gear: { evaluation: { indicators: { mesh: { frequency_hz: 125, critical: true } } } },
     rot_freq_hz: 25,
   }
   const state = await loadDataView({ getChannelAnalyze: async () => ({ data: response }) })
@@ -251,7 +252,7 @@ function loadSfcSetup(relativePath, exportName, globals) {
     .replace('export default', `globalThis.${exportName} =`)
   const source = stripModules(compiled)
   // 子组件模板由独立契约覆盖；SFC setup 仍需持有真实导入对应的绑定名。
-  const context = { console, computed, PlanetaryResult: {}, DiagnosisCoverage: {}, CompositeResult: {}, ...globals }
+  const context = { console, computed, PlanetaryResult: {}, DiagnosisCoverage: {}, CompositeResult: {}, CalibrationEvidence: {}, NeuralPrediction: {}, RecordCalibrationEvidence: {}, ...globals }
   vm.runInNewContext(source, context)
   return (props) => context[exportName].setup(props, { expose: noop })
 }
@@ -334,4 +335,24 @@ test('诊断API封装传递方法前提并以重复查询键序列化多梳状�
     assert.equal(options.params.comb_is_stable, true)
     assert.equal(options.paramsSerializer.indexes, null)
   }
+})
+
+
+test('批次校准展示按真实测点对象执行OR，不借用未选中的gear结论', async () => {
+  const setup = loadSfcSetup('src/components/RecordCalibrationEvidence.vue', 'RecordCalibrationEvidence', {
+    ...await researchDisplayPromise, ...await diagnosisStatusPromise,
+  })
+  const object_ids = ['ch1/gear', 'ch3/gear', 'ch4/gear']
+  const result = {
+    record_calibration: { object_ids, rules: object_ids.map((_, index) => ({ channel: [1, 3, 4][index] })) },
+    evaluations: object_ids.map(object_id => ({ object_id, evaluation_status: 'evaluated', diagnosis_conclusion: 'normal' })),
+  }
+  result.evaluations.push({ object_id: 'ch2/gear', evaluation_status: 'evaluated', diagnosis_conclusion: 'fault' })
+  const view = setup({ result }).gearView
+  assert.equal(view.value.label, '正常')
+  result.evaluations[1].evaluation_status = 'indeterminate'
+  result.evaluations[1].diagnosis_conclusion = 'unknown'
+  assert.equal(view.value.label, '不可判定')
+  result.evaluations[2].diagnosis_conclusion = 'warning'
+  assert.equal(view.value.label, '预警')
 })

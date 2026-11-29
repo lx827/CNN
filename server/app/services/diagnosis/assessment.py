@@ -35,6 +35,7 @@ DEDUCTION_POLICIES = {
     "bearing_cage": DeductionPolicy("bsf", 1.0, "保持架故障频率证据"),
     "bearing_statistical": DeductionPolicy("kurtosis", 1.0, "轴承统计异常"),
     "bearing_cyclic": DeductionPolicy("scoh_evidence", 0.8, "轴承循环频率证据"),
+    "gear_calibrated": DeductionPolicy("car", 0.7, "齿轮现场校准异常"),
     "gear_ser": DeductionPolicy("ser", 0.9, "啮合边带幅值比"),
     "gear_sideband": DeductionPolicy("gear_sideband", 0.8, "啮合边带结构"),
     "gear_fm0": DeductionPolicy("fm4", 0.8, "齿轮 FM0 评估"),

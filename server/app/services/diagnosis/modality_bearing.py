@@ -40,6 +40,7 @@ def envelope_response(analysis, method, max_freq, **metadata):
     mask = analysis.spectrum.frequency_hz <= max_freq
     return {
         **common,
+        "native_spectrum": analysis.spectrum,
         "envelope_freq": analysis.spectrum.frequency_hz[mask].tolist(),
         "envelope_amp": analysis.spectrum.amplitude[mask].tolist(),
     }
