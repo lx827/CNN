@@ -503,6 +503,31 @@
         ]
       }
     },
+    "/api/devices/diagnosis-profiles": {
+      "get": {
+        "tags": [
+          "设备管理"
+        ],
+        "summary": "Get Diagnosis Profiles",
+        "description": "列出可选择的来源 YAML，包含共用配置合并后的完整字段。",
+        "operationId": "get_diagnosis_profiles_api_devices_diagnosis_profiles_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/devices/edge/config": {
       "get": {
         "tags": [
@@ -1483,13 +1508,13 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "integer"
+                  "type": "number",
+                  "exclusiveMinimum": 0
                 },
                 {
                   "type": "null"
                 }
               ],
-              "default": 1000,
               "title": "Max Freq"
             }
           },
@@ -1607,11 +1632,17 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "array",
-              "items": {
-                "type": "number"
-              },
-              "default": [],
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "title": "Comb Frequencies Hz"
             }
           },
@@ -1620,8 +1651,14 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "boolean",
-              "default": false,
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "title": "Comb Is Stable"
             }
           }
@@ -2467,11 +2504,17 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "array",
-              "items": {
-                "type": "number"
-              },
-              "default": [],
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "title": "Comb Frequencies Hz"
             }
           },
@@ -2480,8 +2523,14 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "boolean",
-              "default": false,
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "title": "Comb Is Stable"
             }
           }
@@ -2590,10 +2639,16 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "number",
-              "maximum": 10.0,
-              "minimum": 1.0,
-              "default": 5.0,
+              "anyOf": [
+                {
+                  "type": "number",
+                  "maximum": 5.0,
+                  "minimum": 1.0
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "title": "Max Seconds"
             }
           },
@@ -2675,11 +2730,17 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "array",
-              "items": {
-                "type": "number"
-              },
-              "default": [],
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "title": "Comb Frequencies Hz"
             }
           },
@@ -2688,8 +2749,14 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "boolean",
-              "default": false,
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "title": "Comb Is Stable"
             }
           }

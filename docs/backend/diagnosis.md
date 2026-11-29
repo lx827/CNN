@@ -13,6 +13,20 @@
 
 纯算法生成表示，分析 Pipeline 提取指标，诊断 Pipeline 调用分析并评估；业务层只负责策略与副作用。`assess_evidence` 消费规范 Evidence，已有证据可直接重评，不重做分解、FFT、TSA。状态、覆盖、依赖融合、扣分与建议唯一规则见 [证据与状态契约](assessment.md)，不在多个服务复制第二套阈值解释。
 
+## 数据来源与 YAML 配置
+
+诊断配置从 [共用 YAML](../../configs/diagnosis/common.yaml) 与 `configs/diagnosis/datasets/` 中的来源 YAML 解析。CQU、CWRU、Ottawa、HUSTbear、HUSTgearbox 和 WT 各自声明采样、单位、机械前提、对象类型与校准选择。来源选择与研究执行矩阵 `runtime/balanced/exhaustive` 是不同配置；选择数据来源不会将同一来源的多个方法变成独立证据。
+
+`diagnosis_profiles` 是唯一加载入口。`extends` 相对声明文件解析，可依次继承多个父文件；字典递归合并，列表与显式 `null` 整体替换。文件名、`id` 或 `dataset_id` 必须精确匹配；未知名称、缺文件、无效 YAML 与循环继承直接报错。每次读取当前文件，不使用配置缓存。配置根优先使用显式目录，其次 `DIAGNOSIS_CONFIG_DIR`，最后使用仓库内置目录。
+
+`configuration.resolve_configuration` 将共用配置、来源配置、当前真实通道参数和设备显式非空机械参数合成单通道输入。空表单字段不覆盖来源已知值；源文件中明确未知的物理参数保持未知。通道 `analysis` 递归覆盖来源算法配置；显式方法入参优先于解析后的来源/通道默认方法，显式轴承算法选项优先于同方法 YAML 选项。所选来源的 runtime 方法由 YAML 决定，不能被校准制品中的默认方法重新覆盖；未选来源的旧设备继续使用其显式校准默认方法。`analysis.objects` 限定所选来源实际分析轴承、齿轮或两者，不能因为配置元数据非空而增加另一种机械对象。
+
+来源配置包含业务窗口、默认预处理与展示频率、每方法选项、阶次参数、TSA/CAR/行星参数、去噪参数及独立评估阈值。窗口按原始记录实际采样率换算采样点；HTTP 诊断与研究编排同时受来源窗口及生产五秒上限约束。来源声明采样率用于前提与追溯，不把原始记录重新标记为该值。修改评估阈值不改变原始指标；修改展示上限不改变完整频谱评估。
+
+CQU 四个通道在 YAML 保留验证集冻结选出的轴承默认方法，齿轮默认使用 advanced；通道 1/2 与 3/4 使用各自的轴速比和齿轮参考齿数；校准制品、通道 profile 模板和记录级规则均由 CQU YAML 明确选择。切换其他来源会移除设备遗留的 CQU 校准字段，不能借用 CQU 制品。冻结规则按方法、去噪、实际采样率、窗口和已冻结方法选项匹配；选项偏离时保留原生评估与未应用原因。显式线性去趋势请求保留来源、几何和轴速比，使用请求局部的禁用校准标记，不能在解析来源时重新开启校准。
+
+诊断结果的 `configuration` 保存来源配置快照、父到子顺序的 `source_files` 与原始记录实际采样率。单方法还保存实际方法、有效算法选项、机械参数、实际窗口与预处理选择，便于区分来源默认值和请求覆盖值。未知几何、速度标定或工程单位仍按 [数据集前提](../datasets.md) 保留，不因 YAML 继承而得到其他来源的物理参数。
+
 ## 对象参数与身份
 
 真实通道号来自采样记录，通道缓存身份为 `(device,batch,channel,denoise)`，channel=0 仅为批次摘要；不能用未排序记录枚举序号或第一个有效通道代替。机械配置选该通道，不向其他通道借几何。
@@ -77,7 +91,7 @@ assessment 精确消费对象评估的布尔结论，不直接以原始无阈值
 
 测点bearing/gear配置中的reference_speed_ratio把调用方的参考轴转频换算成本通道轴转频；缺显式转速时继续使用各通道实际估计。CQU的1/2为1倍、3/4为2倍；本通道齿轮参考齿数分别为80/40，啮合频率一致。
 
-CQU现场规则按方法绑定：`scripts/cqu_bearing_methods.py`运行13个轴承方法（MCKD四目标展开为16候选），`scripts/cqu_gear_methods.py`分别运行standard/advanced，`scripts/cqu_gear_fusion.py`选择有限三条记录级OR；`scripts/build_cqu_calibration.py`只合并已冻结制品。阈值来自编号1，方法、方向与固定融合来自编号2。编号3此前已读，本轮结果是研发效果估计，不能重新称全新盲测。每通道profile包含各方法规则及validation选出的default_method；runtime使用默认方法，balanced/exhaustive不再被校准配置缩成两算法。未标定方法继续返回原生评估，不套其他方法阈值。
+CQU现场规则按方法绑定：`scripts/cqu_bearing_methods.py`运行13个轴承方法（MCKD四目标展开为16候选），`scripts/cqu_gear_methods.py`分别运行standard/advanced，`scripts/cqu_gear_fusion.py`选择有限三条记录级OR；`scripts/build_cqu_calibration.py`只合并已冻结制品。阈值来自编号1，方法、方向与固定融合来自编号2。编号3此前已读，本轮结果是研发效果估计，不能重新称全新盲测。每通道profile包含各方法规则及validation选出的default_method；runtime使用来源 YAML 及其通道选定的方法，未选来源的旧设备可使用校准默认方法；balanced/exhaustive不再被校准配置缩成两算法。未标定方法继续返回原生评估，不套其他方法阈值。
 
 冻结规则明确10kHz首5秒原始counts、preprocess=false、denoise_method=none；Engine消费实际bearing_options。其他采样率、窗口或去噪不套本次规则。原始指标和原阈值保留在calibration.original_indicators，当前结论只消费evaluation.indicators。有限统计项不因没有evaluable/status字段而丢失；已明确不可评估的物理指标仍保留unknown。轴承泛异常与BPFO/BPFI/BSF/FTF目标规则分别保留；泛异常不伪造损伤子类型，目标阈值方向为above。手册几何仍为条件性配置，公开源使用自己的物理前提。
 

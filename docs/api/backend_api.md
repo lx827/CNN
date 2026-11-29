@@ -937,9 +937,14 @@ WS /ws/acquisition/sessions/{session_id}/view?token={token}
 
 ### A.2 设备管理
 
+诊断来源由 `bearing_params.diagnosis_profile` 保存，空字符串表示共用 YAML 与设备手工参数；来源可选项由 `/api/devices/diagnosis-profiles` 提供，返回共用 YAML 合并后的来源元信息、采样前提、机械参数、分析选项与校准信息。设备配置查询额外返回 `resolved_diagnosis_profile`。覆盖顺序为共用 YAML → 来源 YAML → 设备/通道明确值 → 请求临时值；空机械字段不代填其他数据集几何。
+
+来源或机械参数变更时，配置更新事务清理该设备旧诊断缓存并将设备诊断摘要重置为不可判定，返回 `requires_reanalysis`；原始测量与历史告警保留，用户通过既有重新诊断入口重算批次。来源选择不会修改设备采集采样率或已有波形采样率，实时分析仍读取波形的真实采样率。新诊断结果的 `configuration` 记录来源标识与配置文件。
+
 | 方法 | 路径 | 函数名 | 文件 | async |
 |------|------|--------|------|-------|
 | `GET` | `/api/devices/` | `get_devices` | `devices/core.py` | — |
+| `GET` | `/api/devices/diagnosis-profiles` | `get_diagnosis_profiles` | `devices/config.py` | — |
 | `GET` | `/api/devices/edge/config` | `get_edge_config` | `devices/config.py` | — |
 | `GET` | `/api/devices/{id}/config` | `get_device_config` | `devices/config.py` | — |
 | `PUT` | `/api/devices/{id}/config` | `update_device_config` | `devices/config.py` | — |
@@ -1029,6 +1034,7 @@ WS /ws/acquisition/sessions/{session_id}/view?token={token}
 |------|------|-----------|
 | `GET` | `/` | 浏览器/运维手动访问的服务信息页 |
 | `POST` | `/api/ingest/` | 边端数据上报（Rust `edge/acquire/`） |
+| `GET` | `/api/devices/diagnosis-profiles` | `get_diagnosis_profiles` | `devices/config.py` | — |
 | `GET` | `/api/devices/edge/config` | 边端拉取采集配置（Rust `edge/acquire/`） |
 | `GET` | `/api/collect/tasks` | 待领采集任务列表（边端轮询） |
 | `POST` | `/api/collect/tasks/{task_id}/complete` | 边端完成任务回报 |
