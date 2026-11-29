@@ -21,6 +21,11 @@
       :form="form"
       :channel-names="channelNames"
       :saving-mechanical="savingMechanical"
+      :diagnosis-profiles="diagnosisProfiles"
+      :selected-profile="selectedProfile"
+      :saved-profile-label="savedProfileLabel"
+      @load-profile="onLoadProfileMechanical"
+      @profile-change="onProfileChange"
       @save="onSaveMechanical"
       @reset="onReset"
       @sync="onSyncMechanical"
@@ -49,12 +54,12 @@ import ConfigNotesCard from '../components/settings/ConfigNotesCard.vue'
 import { useSettings, thresholdItems } from '../composables/useSettings'
 
 const {
-  deviceList, form, channelNames, activeMechanicalChannel, applyEdgeToAll,
+  deviceList, diagnosisProfiles, selectedProfile, savedProfileLabel, form, channelNames, activeMechanicalChannel, applyEdgeToAll,
   intervalValue, intervalUnit, computedSeconds,
   thresholds, thresholdEnabled,
   savingEdge, savingMechanical, savingThresholds,
   onDeviceChange, onSaveEdgeConfig, onReset,
-  onSaveMechanical, onSyncMechanical, onSaveThresholds, onResetThresholds,
+  onSaveMechanical, onProfileChange, onLoadProfileMechanical, onSyncMechanical, onSaveThresholds, onResetThresholds,
 } = useSettings()
 </script>
 

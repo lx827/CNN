@@ -9,6 +9,8 @@ export const getDevices = async () => {
   return res
 }
 
+export const getDiagnosisProfiles = async () => request.get('/api/devices/diagnosis-profiles')
+
 export const getDeviceConfig = async (deviceId) => {
   const res = await request.get(`/api/devices/${deviceId}/config`)
   return res

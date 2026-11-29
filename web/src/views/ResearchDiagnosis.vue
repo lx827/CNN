@@ -33,6 +33,10 @@
       <span class="method-desc-text">{{ selectedMethodInfo.description }}</span>
     </div>
 
+    <el-alert v-if="result?.configuration" type="info" :closable="false" style="margin: 12px 0"
+      :title="`本次诊断配置来源：${result.configuration.profile || '共用 YAML + 设备手工参数'}`"
+      :description="`配置文件：${(result.configuration.source_files || []).join(' → ')}`" />
+
     <!-- 全方法/集成诊断摘要 -->
     <div v-if="result && runMode !== 'single'" class="summary-band">
       <div class="metric">

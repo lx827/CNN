@@ -164,8 +164,9 @@ class DenoisingError(ValueError):
         super().__init__(f"去噪 {method} 无法完成: {reason}")
 
 
-def denoise_signal(signal: np.ndarray, method: str) -> np.ndarray:
+def denoise_signal(signal: np.ndarray, method: str, options: dict | None = None) -> np.ndarray:
     """统一去噪业务分派；none 原样返回，未知方法或计算失败显式报错。"""
+    options = dict(options or {})
     arr = np.asarray(signal, dtype=np.float64)
     if method == "none":
         return arr
@@ -175,36 +176,36 @@ def denoise_signal(signal: np.ndarray, method: str) -> np.ndarray:
         if method == "wavelet":
             from app.algorithms.decomposition.wavelet import denoise_wavelet
 
-            result = denoise_wavelet(arr, wavelet="db8")
+            result = denoise_wavelet(arr, **options)
         elif method == "vmd":
             from .vmd_denoise import vmd_denoise
 
-            result = vmd_denoise(arr, K=5, alpha=2000)
+            result = vmd_denoise(arr, **options)
         elif method in ("wavelet_vmd", "wavelet_lms"):
             from .preprocessing import cascade_wavelet_lms, cascade_wavelet_vmd
 
             function = (
                 cascade_wavelet_vmd if method == "wavelet_vmd" else cascade_wavelet_lms
             )
-            result, _ = function(arr)
+            result, _ = function(arr, **options)
         elif method in ("emd", "eemd", "ceemdan"):
             from .emd_denoise import emd_denoise
 
-            result, _ = emd_denoise(arr, method=method)
+            result, _ = emd_denoise(arr, method=method, **options)
         elif method == "savgol":
             from .savgol_denoise import sg_denoise
 
-            result, _ = sg_denoise(arr)
+            result, _ = sg_denoise(arr, **options)
         elif method == "wavelet_packet":
             from .wavelet_packet import wavelet_packet_denoise
 
-            result, _ = wavelet_packet_denoise(arr)
+            result, _ = wavelet_packet_denoise(arr, **options)
         elif method == "ceemdan_wp":
             from .emd_denoise import emd_denoise
             from .wavelet_packet import wavelet_packet_denoise
 
-            step1, _ = emd_denoise(arr, method="ceemdan")
-            result, _ = wavelet_packet_denoise(step1)
+            step1, _ = emd_denoise(arr, method="ceemdan", **options.get("ceemdan", {}))
+            result, _ = wavelet_packet_denoise(step1, **options.get("wavelet_packet", {}))
         else:
             raise ValueError("未知去噪方法")
         result = np.asarray(result, dtype=np.float64)

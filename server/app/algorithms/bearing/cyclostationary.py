@@ -249,6 +249,8 @@ class CyclostationaryPipeline:
         segment_length: int = 512,
         overlap_ratio: float = 0.75,
         relative_tolerance: float = 0.03,
+        coherence_threshold: float = 0.2,
+        background_ratio_threshold: float = 3.0,
     ) -> CyclostationaryResult:
         if candidates is None and geometry is not None and rot_frequency_hz is not None:
             frequencies = geometry.fault_frequencies(rot_frequency_hz)
@@ -362,6 +364,8 @@ class CyclostationaryPipeline:
             representation,
             candidates,
             relative_tolerance=relative_tolerance,
+            coherence_threshold=coherence_threshold,
+            background_ratio_threshold=background_ratio_threshold,
         )
         return CyclostationaryResult(
             status="computed",

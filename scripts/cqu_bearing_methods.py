@@ -15,9 +15,11 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "server"))
+from experiment_config import load_experiment, physical_config, method_options, resolution, limited, require_cqu, frozen_config_matches, source_profile, source_entries
+from app.algorithms.mechanics import PublishedFaultOrders
 from app.algorithms.bearing.analysis import analyze_envelope_spectrum
 from app.algorithms.bearing.envelope import EnvelopeParameters
-from app.algorithms.bearing.evaluation import evaluate_envelope
+from app.algorithms.bearing.evaluation import EnvelopeThresholds, evaluate_envelope
 from app.algorithms.bearing.cepstral import CPWEnvelopePipeline
 from app.algorithms.bearing.cyclostationary import CyclostationaryPipeline
 from app.algorithms.bearing.deconvolution import MEDEnvelopePipeline, MEDParameters, MCKDEnvelopePipeline, MCKDParameters
@@ -48,11 +50,12 @@ def binary_metrics(truth, prediction):
             "detection_rate": tp / max(1, tp + fn), "false_positive_rate": fp / max(1, fp + tn)}
 
 
-def analyze(method, signal, fs, geometry, rotation, options):
+def analyze(method, signal, fs, geometry, rotation, options, profile):
     """唯一数值来源为现有Pipeline；记录失败，不换算法、几何或速度。"""
+    thresholds = EnvelopeThresholds(**profile["analysis"]["bearing_thresholds"])
     base = method.split("_")[0] if method.startswith("mckd_") else method
     if base == "envelope":
-        result = BearingEnvelopePipeline(geometry, EnvelopeParameters(**options)).run(signal, fs, rotation)
+        result = BearingEnvelopePipeline(geometry, EnvelopeParameters(**options), thresholds).run(signal, fs, rotation)
         return {"analysis_status": "computed", "evaluation_status": result.evaluation.status,
                 "indicators": result.evaluation.indicators, "reason": None}
     if base == "sc_scoh":
@@ -69,7 +72,7 @@ def analyze(method, signal, fs, geometry, rotation, options):
         spectrum = result.get("native_spectrum")
         if spectrum is None:
             return {"analysis_status": "indeterminate", "evaluation_status": "indeterminate", "indicators": {}, "reason": result.get("reason") or result.get("error")}
-        evaluation = evaluate_envelope(analyze_envelope_spectrum(spectrum, geometry, rotation))
+        evaluation = evaluate_envelope(analyze_envelope_spectrum(spectrum, geometry, rotation), thresholds)
         return {"analysis_status": "computed", "evaluation_status": evaluation.status, "indicators": evaluation.indicators, "reason": result.get("reason")}
     if base in {"filter_bank_sk", "spectral_kurtosis"}:
         pipeline = FilterBankKurtogramPipeline if base == "filter_bank_sk" else ReweightedSpectralKurtosisPipeline
@@ -86,7 +89,7 @@ def analyze(method, signal, fs, geometry, rotation, options):
         raise ValueError(method)
     if result.representation is None:
         return {"analysis_status": result.status, "evaluation_status": "indeterminate", "indicators": {}, "reason": result.reason}
-    pipeline = BearingEnvelopePipeline(geometry)
+    pipeline = BearingEnvelopePipeline(geometry, thresholds=thresholds)
     evaluation = pipeline.evaluate(pipeline.analyze_representation(result.representation, rotation))
     return {"analysis_status": result.status, "evaluation_status": evaluation.status, "indicators": evaluation.indicators, "reason": result.reason}
 
@@ -112,22 +115,22 @@ def measure(cfg, physical, splits, output):
     count = round(cfg["window_seconds"] * cfg["sample_rate_hz"])
     completed = {(row["record_id"], row["channel"], row["method"]) for row in load_rows(output)} if output.exists() else set()
     with output.open("a", encoding="utf-8") as handle:
-        for index, entry in enumerate(groups.values(), 1):
+        for index, entry in enumerate(limited(groups.values(), cfg), 1):
             directory = Path(entry["original_path"]).parent
             for channel in cfg["channels"]:
                 path = directory / f"{directory.name}#6-{channel}.tim"
                 signal = (np.fromfile(path, dtype="<i4", count=count) >> 8).astype(float)
                 rotation = entry["motor_rpm"] / 60 * physical["channels"][channel]["reference_speed_ratio"]
-                for method, options in cfg["methods"].items():
+                for method, options in method_options(cfg).items():
                     if (entry["record_id"], channel, method) in completed:
                         continue
                     started = time.perf_counter()
                     try:
-                        result = analyze(method, signal, cfg["sample_rate_hz"], geometry, rotation, options)
+                        result = analyze(method, signal, cfg["sample_rate_hz"], geometry, rotation, options, cfg["_resolved_profile"])
                     except Exception as error:
                         result = {"analysis_status": "error", "evaluation_status": "indeterminate", "indicators": {}, "reason": f"{type(error).__name__}: {error}"}
                     row = clean({"record_id": entry["record_id"], "split": entry["split"], "label": entry["label"],
-                                 "channel": channel, "method": method, "rotation_hz": rotation,
+                                 "channel": channel, "method": method, "rotation_hz": rotation, "configuration": resolution(cfg),
                                  "sample_rate_hz": cfg["sample_rate_hz"], "sample_count": len(signal),
                                  "elapsed_seconds": time.perf_counter() - started, **result})
                     handle.write(json.dumps(row, ensure_ascii=False, allow_nan=False) + "\n")
@@ -175,7 +178,7 @@ def select_rule(rows, cfg, target=None):
             continue
         values, validation_values = np.array(values), np.array(validation_values)
         thresholds = np.unique(np.quantile(values, np.linspace(0, 1, cfg["threshold_quantile_count"])))
-        for direction in (("above",) if target else ("above", "below")):
+        for direction in (cfg["target_directions"] if target else cfg["calibration_directions"]):
             candidates = []
             for threshold in thresholds:
                 prediction = values > threshold if direction == "above" else values < threshold
@@ -212,7 +215,7 @@ def freeze(cfg, rows):
             rule = select_rule(selected, cfg)
             targets[method] = {target: select_rule(selected, cfg, target) for target in cfg["positive_labels"]}
             if rule:
-                methods[method] = {**rule, "method": "mckd" if method.startswith("mckd_") else method, "method_variant": method, "preprocess": False, "denoise_method": "none", "sample_rate_hz": cfg["sample_rate_hz"], "bearing_options": cfg["methods"][method], "window_seconds": cfg["window_seconds"], "target_rules": {key: value for key, value in targets[method].items() if value is not None}}
+                methods[method] = {**rule, "method": "mckd" if method.startswith("mckd_") else method, "method_variant": method, "preprocess": False, "denoise_method": "none", "sample_rate_hz": cfg["sample_rate_hz"], "bearing_options": method_options(cfg)[method], "window_seconds": cfg["window_seconds"], "target_rules": {key: value for key, value in targets[method].items() if value is not None}}
         for method, rule in methods.items():
             for split in ("train", "validation"):
                 selected = [row for row in rows if row["channel"] == channel and row["method"] == method and row["split"] == split]
@@ -274,19 +277,20 @@ def public_measure(cfg, output):
     from tests.diagnosis.real_data.bearing import load_record
     entries = read_json(ROOT / cfg["public_manifest"])["samples"]
     rows = []
-    for entry in entries:
+    for entry in limited(source_entries(cfg, entries), cfg):
+        profile = source_profile(cfg, entry["dataset_id"])
         record = load_record({**entry, "_window": {"duration_seconds": cfg["public_window_seconds"]}}, ROOT / cfg["public_data_root"])
         channel, signal = next(iter(record.vibration.items()))
-        for method, options in cfg["methods"].items():
+        for method, options in method_options(cfg, profile).items():
             started = time.perf_counter()
             try:
-                result = analyze(method, signal, record.sample_rate_hz, None, None, options)
+                result = analyze(method, signal, record.sample_rate_hz, None, None, options, profile)
             except Exception as error:
                 result = {"analysis_status": "error", "evaluation_status": "indeterminate", "reason": f"{type(error).__name__}: {error}"}
             rows.append(clean({"sample_id": record.sample_id, "dataset_id": record.dataset_id, "label": entry["label"], "method": method,
                                "channel": channel, "sample_rate_hz": record.sample_rate_hz, "sample_count": len(signal),
                                "elapsed_seconds": time.perf_counter() - started,
-                               "physical_limit": "Unknown calibrated speed; source geometry incomplete. No physical classification or CQU threshold transfer.", **result}))
+                               "configuration": resolution(cfg, profile), "physical_limit": "Unknown calibrated speed; source geometry incomplete. No physical classification or CQU threshold transfer.", **result}))
         write_json(output, rows)
         print(f"public {record.sample_id} done", flush=True)
 
@@ -294,10 +298,13 @@ def public_measure(cfg, output):
 def cwru_measure(cfg, output):
     """CWRU只用本源MAT真实RPM与官方阶次；不补几何，不移植CQU规则。"""
     from scipy.io import loadmat
+    profile = source_profile(cfg, "cwru")
+    sample_rate = profile["sampling"]["sample_rate_hz"]
+    source_orders = profile["mechanics"]["bearing_characteristic_orders"]
     records = {row["record_id"]: row for row in read_json(cfg["manifest"])["files"] if row["source"] == "CWRU"}
     sources = {path.stem: path for path in Path(cfg["cwru_original_root"]).rglob("*.mat")}
     rows = []
-    for identity, entry in records.items():
+    for identity, entry in limited(records.items(), cfg):
         source = sources[identity.split("/")[1]]
         arrays = loadmat(source)
         rpm_items = [value for key, value in arrays.items() if key.endswith("RPM")]
@@ -308,13 +315,13 @@ def cwru_measure(cfg, output):
             continue
         rpm = float(rpm_items[0].item())
         signal = next(value for key, value in arrays.items() if key.endswith("DE_time")).ravel()
-        signal = signal[:round(cfg["cwru_window_seconds"] * cfg["cwru_sample_rate_hz"])]
-        candidates = {key: order * rpm / 60 for key, order in cfg["cwru_characteristic_orders"].items()}
+        signal = signal[:round(cfg["cwru_window_seconds"] * sample_rate)]
+        candidates = {key: order * rpm / 60 for key, order in source_orders.items()}
         started = time.perf_counter()
-        result = CyclostationaryPipeline().run(signal, cfg["cwru_sample_rate_hz"], candidates=candidates, **cfg["methods"]["sc_scoh"])
+        result = CyclostationaryPipeline().run(signal, sample_rate, candidates=candidates, **method_options(cfg, profile)["sc_scoh"])
         rows.append(clean({"record_id": identity, "label": entry["label"], "split": entry["split"],
                            "method": "sc_scoh", "source_path": str(source), "rotation_hz": rpm / 60,
-                           "sample_rate_hz": cfg["cwru_sample_rate_hz"], "sample_count": len(signal),
+                           "sample_rate_hz": sample_rate, "sample_count": len(signal), "configuration": resolution(cfg, profile),
                            "analysis_status": result.status, "evaluation_status": result.evaluation.status,
                            "indicators": result.evaluation.indicators, "reason": result.reason,
                            "elapsed_seconds": time.perf_counter() - started}))
@@ -322,54 +329,48 @@ def cwru_measure(cfg, output):
     for split in ("train", "validation", "test"):
         selected = [row for row in rows if row["split"] == split]
         metrics[split] = {}
-        for target, label in {"BPFO": "Bearing_outer", "BPFI": "Bearing_inner", "2BSF": "Bearing_ball"}.items():
+        for target, label in {("2BSF" if key == "BSF" else key): label for key, label in cfg["positive_labels"].items() if key != "FTF"}.items():
             observable = [row for row in selected if row["indicators"].get(target, {}).get("evaluable")]
             metrics[split][target] = binary_metrics([r["label"] == label for r in observable], [r["indicators"][target]["significant"] for r in observable]) if observable else {"count": 0}
     for values in metrics.values():
         for item in values.values():
             if "false_positive_rate" in item:
                 item["other_fault_confusion_rate"] = item.pop("false_positive_rate")
-    write_json(output, {"rows": rows, "metrics": metrics, "source": cfg["cwru_frequency_source"],
+    write_json(output, {"rows": rows, "metrics": metrics, "source": profile["mechanics"]["geometry_source"],
                         "scope": "60 original 12kHz DE faulty records; default SC/SCoh thresholds; no healthy records available in this source selection. FPR is other-fault confusion, not healthy false alarm. 2BSF is official rolling-element encounter frequency."})
     print(f"CWRU {len(rows)} original records completed", flush=True)
 
 
-class PublishedFaultOrders:
-    """原文无量纲特征阶次的输入适配，不构造轴承几何。"""
-    def __init__(self, orders):
-        self.orders = orders
-
-    def fault_frequencies(self, rotation):
-        return {name: order * rotation for name, order in self.orders.items()}
-
-
 def cwru_all_methods(cfg, directory):
     from scipy.io import loadmat
+    profile = source_profile(cfg, "cwru")
+    sample_rate = profile["sampling"]["sample_rate_hz"]
+    source_orders = profile["mechanics"]["bearing_characteristic_orders"]
     records = {row["record_id"]: row for row in read_json(cfg["manifest"])["files"] if row["source"] == "CWRU"}
     sources = {path.stem: path for path in Path(cfg["cwru_original_root"]).rglob("*.mat")}
-    orders = dict(cfg["cwru_characteristic_orders"])
+    orders = dict(source_orders)
     orders["BSF"] = orders.pop("2BSF") / 2
     prior = PublishedFaultOrders(orders)
     rows = []
     output = directory / "cwru_all_methods.jsonl"
     with output.open("w", encoding="utf-8") as handle:
-        for index, (identity, entry) in enumerate(records.items(), 1):
+        for index, (identity, entry) in enumerate(limited(records.items(), cfg), 1):
             source = sources[identity.split("/")[1]]
             arrays = loadmat(source)
             rpm_items = [value for key, value in arrays.items() if key.endswith("RPM")]
             signal = next(value for key, value in arrays.items() if key.endswith("DE_time")).ravel()
-            signal = signal[:round(cfg["cwru_window_seconds"] * cfg["cwru_sample_rate_hz"])]
-            for method, options in cfg["methods"].items():
+            signal = signal[:round(cfg["cwru_window_seconds"] * sample_rate)]
+            for method, options in method_options(cfg, profile).items():
                 started = time.perf_counter()
                 if rpm_items:
                     try:
-                        result = analyze(method, signal, cfg["cwru_sample_rate_hz"], prior, float(rpm_items[0].item()) / 60, options)
+                        result = analyze(method, signal, sample_rate, prior, float(rpm_items[0].item()) / 60, options, profile)
                     except Exception as error:
                         result = {"analysis_status": "error", "evaluation_status": "indeterminate", "indicators": {}, "reason": f"{type(error).__name__}: {error}"}
                 else:
                     result = {"analysis_status": "indeterminate", "evaluation_status": "indeterminate", "indicators": {}, "reason": "missing_original_rpm"}
                 row = clean({"record_id": identity, "label": entry["label"], "split": entry["split"], "method": method,
-                             "sample_rate_hz": cfg["cwru_sample_rate_hz"], "sample_count": len(signal),
+                             "sample_rate_hz": sample_rate, "sample_count": len(signal), "configuration": resolution(cfg, profile),
                              "source_path": str(source), "elapsed_seconds": time.perf_counter() - started, **result})
                 handle.write(json.dumps(row, ensure_ascii=False, allow_nan=False) + "\n")
                 handle.flush()
@@ -379,7 +380,9 @@ def cwru_all_methods(cfg, directory):
 
 
 def summarize_cwru_all(cfg, rows, directory):
-    orders = dict(cfg["cwru_characteristic_orders"])
+    profile = source_profile(cfg, "cwru")
+    source_orders = profile["mechanics"]["bearing_characteristic_orders"]
+    orders = dict(source_orders)
     orders["BSF"] = orders.pop("2BSF") / 2
     summary = {}
     for method in cfg["methods"]:
@@ -394,20 +397,42 @@ def summarize_cwru_all(cfg, rows, directory):
                                        "unavailable": len(selected) - len(observable), "detection_rate": detected / len(observable) if observable else None,
                                        "other_fault_observable_count": len(other_faults), "wrong_location_predictions": wrong_location}
         summary[method]["analysis_status"] = dict(Counter(row["analysis_status"] for row in rows if row["method"] == method))
-    write_json(directory / "cwru_all_methods_summary.json", {"methods": summary, "source": cfg["cwru_frequency_source"].replace("bearing-specifications", "bearing-information"),
-               "source_characteristic_orders": cfg["cwru_characteristic_orders"], "pipeline_spin_orders": orders,
+    write_json(directory / "cwru_all_methods_summary.json", {"methods": summary, "source": profile["mechanics"]["geometry_source"].replace("bearing-specifications", "bearing-information"),
+               "source_characteristic_orders": source_orders, "pipeline_spin_orders": orders,
                "scope": "Official DE characteristic orders only; geometry n/contact angle stay unknown. BSF=official 2BSF/2. Default method parameters fixed before these reads; no CQU thresholds transferred. No healthy controls in this selection; no healthy false-positive rate can be computed. Wrong-location counts quantify confusion among already faulty records."})
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", type=Path, default=ROOT / "scripts/cqu_bearing_methods.json")
+    parser.add_argument("--config", type=Path, default=ROOT / "configs/experiments/bearing_methods.yaml")
     parser.add_argument("--phase", choices=("development", "freeze", "test", "summary", "public", "cwru", "cwru-all", "cwru-summary", "all"), default="all")
+    parser.add_argument("--dataset-profile")
+    parser.add_argument("--limit", type=int, help="只运行前N个独立原始记录，不冻结或重新选参")
+    parser.add_argument("--methods", nargs="+")
+    parser.add_argument("--channels", nargs="+")
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    cfg = read_json(args.config)
+    cfg = load_experiment(args.config, args.dataset_profile)
+    if args.limit is not None:
+        cfg["limit_records"] = args.limit
+    if args.methods:
+        cfg["methods"] = {key: cfg["methods"][key] for key in args.methods}
+    if args.channels:
+        cfg["channels"] = args.channels
+    if args.phase not in {"public", "cwru", "cwru-all", "cwru-summary"}:
+        require_cqu(cfg)
+    if args.phase in {"cwru", "cwru-all", "cwru-summary"} and cfg["_dataset_filter"] not in {None, "cwru"}:
+        parser.error("CWRU阶段只能选择cwru来源配置")
+    physical = physical_config(cfg) if args.phase not in {"public", "cwru", "cwru-all", "cwru-summary"} else None
+    cfg["sample_rate_hz"] = cfg["_resolved_profile"]["sampling"]["sample_rate_hz"]
+    cfg["window_seconds"] = cfg["_resolved_profile"]["sampling"]["window_seconds"]
+    if args.output:
+        cfg["output_dir"] = str(args.output)
+    if args.limit is not None and args.phase not in {"development", "test", "public", "cwru", "cwru-all"}:
+        parser.error("--limit仅用于运行记录，不允许用不完整样本冻结或汇总全矩阵")
     directory = ROOT / cfg["output_dir"]
     directory.mkdir(parents=True, exist_ok=True)
-    physical = read_json(ROOT / cfg["physical_config"])
+    write_json(directory / "resolved_configuration.json", resolution(cfg))
     if args.phase in {"development", "all"}:
         measure(cfg, physical, ("train", "validation"), directory / "development_rows.jsonl")
     if args.phase in {"freeze", "all"}:
@@ -415,7 +440,7 @@ def main():
         print("FROZEN profiles written before test data read", flush=True)
     if args.phase in {"test", "all"}:
         frozen = read_json(directory / "frozen_profiles.json")
-        if frozen["config"] != cfg:
+        if not frozen_config_matches(frozen["config"], cfg):
             raise ValueError("Configuration differs from the frozen development configuration")
         measure(cfg, physical, ("test",), directory / "test_rows.jsonl")
     if args.phase in {"summary", "all"}:

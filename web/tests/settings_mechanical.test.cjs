@@ -47,7 +47,7 @@ const cardTemplateCode = compileTemplate({
 const stubTags = [
   'el-alert', 'el-button', 'el-card', 'el-col', 'el-divider', 'el-form', 'el-form-item',
   'el-icon', 'el-input-number', 'el-option', 'el-row', 'el-select', 'el-tab-pane',
-  'el-tabs', 'el-text', 'Check', 'CopyDocument',
+  'el-tabs', 'el-text', 'el-collapse', 'el-collapse-item', 'Check', 'CopyDocument',
 ]
 
 const flush = async () => {
@@ -55,7 +55,7 @@ const flush = async () => {
   await vue.nextTick()
 }
 
-function createHarness({ devicesPromise, configPromise, thresholdsPromise } = {}) {
+function createHarness({ devicesPromise, configPromise, configByDevice, thresholdsPromise, profiles = [], saveConfig } = {}) {
   const created = []
   const renderer = vue.createRenderer({
     // 记录创建的元素标签,供断言模板实际渲染出的通道结构;
@@ -90,9 +90,10 @@ function createHarness({ devicesPromise, configPromise, thresholdsPromise } = {}
     console,
     ElMessage: { success() {}, warning() {}, error() {} },
     getDevices: () => devicesPromise || new Promise(() => {}),          // 默认挂起:复现"配置未返回"的首渲染窗口
-    getDeviceConfig: () => configPromise || new Promise(() => {}),
+    getDeviceConfig: deviceId => configByDevice ? Promise.resolve({ data: configByDevice[deviceId] }) : configPromise || new Promise(() => {}),
+    getDiagnosisProfiles: async () => ({ data: profiles }),
     getAlarmThresholds: () => thresholdsPromise || new Promise(() => {}),
-    updateDeviceConfig: async () => { throw new Error('本测试不保存配置') },
+    updateDeviceConfig: async (deviceId, payload) => { if (saveConfig) return saveConfig(deviceId, payload); throw new Error('本测试不保存配置') },
     updateBatchDeviceConfig: async () => { throw new Error('本测试不保存配置') },
     updateAlarmThresholds: async () => { throw new Error('本测试不保存阈值') },
   }
@@ -136,6 +137,9 @@ function createHarness({ devicesPromise, configPromise, thresholdsPromise } = {}
     get settings() { return settings },
     mount() {
       const app = renderer.createApp(host)
+      app.config.warnHandler = message => {
+        if (!message.startsWith('Extraneous non-')) throw new Error(message)
+      }
       for (const [tag, stub] of Object.entries(stubs)) app.component(tag, stub)
       app.mount({ children: [] })
       return { app }
@@ -192,4 +196,63 @@ test('配置加载失败时仍保持完整通道结构,页面可渲染', async t
     assert.ok(form.gear_teeth[ch] && 'gear_type' in form.gear_teeth[ch], `加载失败后 gear_teeth[${ch}] 仍应完整`)
   }
   assert.equal(countTag(harness, 'el-tab-pane'), 3, '加载失败不影响通道页签渲染')
+})
+
+
+test('来源选择持久化，保存保留通道校准元数据，切设备不串用参数', async t => {
+  const configs = {
+    'WTG-001': { channel_count: 3, sample_rate: 48000, bearing_params: { diagnosis_profile: 'cqu', '1': { n: 8, calibration_profile: 'cqu:ch1', reference_axis: 'input' } }, gear_teeth: { '1': { input: 18, calibration_profile: 'gear:ch1' } } },
+    'OTHER': { channel_count: 1, sample_rate: 200000, bearing_params: { diagnosis_profile: 'ottawa' }, gear_teeth: {} },
+  }
+  let saved
+  const harness = createHarness({
+    devicesPromise: Promise.resolve({ data: [] }), configByDevice: configs,
+    thresholdsPromise: Promise.resolve({ data: {} }),
+    saveConfig: async (deviceId, payload) => { saved = { deviceId, payload } },
+  })
+  const { app } = harness.mount()
+  t.after(() => app.unmount())
+  await flush()
+  await harness.settings.onSaveMechanical()
+  assert.equal(saved.payload.bearing_params.diagnosis_profile, 'cqu')
+  assert.equal(saved.payload.bearing_params['1'].calibration_profile, 'cqu:ch1')
+  assert.equal(saved.payload.gear_teeth['1'].calibration_profile, 'gear:ch1')
+  harness.settings.form.value.device_id = 'OTHER'
+  await harness.settings.onDeviceChange()
+  assert.equal(harness.settings.form.value.bearing_params.diagnosis_profile, 'ottawa')
+  assert.equal(harness.settings.form.value.bearing_params['1'].n, null)
+  assert.equal(harness.settings.form.value.bearing_params['2'], undefined)
+  assert.equal(harness.settings.form.value.sample_rate, 200000)
+})
+
+test('切换来源清理旧校准，显式加载未知几何不代填，保留真实采样率', async t => {
+  let saved
+  const harness = createHarness({
+    profiles: [
+      { id: 'known', mechanics: { bearing_geometry: { n: 9, d: 8, D: 40, alpha: 0 }, gear: {}, channels: { '1': { reference_speed_ratio: 1 } } } },
+      { id: 'ottawa', mechanics: { bearing_geometry: {}, gear: {}, channels: {} }, sampling: { sample_rate_hz: 200000 } },
+    ],
+    saveConfig: async (deviceId, payload) => { saved = payload },
+  })
+  const { app } = harness.mount()
+  t.after(() => app.unmount())
+  await flush()
+  const settings = harness.settings
+  const form = settings.form.value
+  form.sample_rate = 48000
+  form.bearing_params['1'] = { n: 8, calibration_profile: 'cqu:ch1', record_calibration_profile: 'cqu-record' }
+  form.bearing_params.diagnosis_profile = 'known'
+  settings.onProfileChange()
+  assert.equal(form.bearing_params['1'].n, 9)
+  assert.equal(form.bearing_params['1'].reference_speed_ratio, 1)
+  await settings.onSaveMechanical()
+  assert.equal(saved.bearing_params['1'].n, undefined, '继承值不固化成设备覆盖')
+  assert.equal(saved.bearing_params['1'].reference_speed_ratio, undefined)
+  form.bearing_params.diagnosis_profile = 'ottawa'
+  settings.onProfileChange()
+  assert.equal(form.bearing_params['1'].calibration_profile, undefined)
+  settings.onLoadProfileMechanical()
+  assert.equal(form.bearing_params['1'].n, null)
+  assert.equal(form.bearing_params['1'].reference_speed_ratio, undefined)
+  assert.equal(form.sample_rate, 48000)
 })

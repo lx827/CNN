@@ -5,7 +5,7 @@ import asyncio
 import logging
 from typing import Optional, Literal
 from .bearing_options import get_bearing_options
-from .channel_parameters import bearing_config_for_channel, calibration_parameters_for_request
+from .channel_parameters import bearing_config_for_channel, calibration_parameters_for_request, sampling_parameters_for_channel
 from app.services.diagnosis.signal_utils import DenoisingError
 from .errors import denoising_http_error, configured_denoise
 from app.services.diagnosis.gear.planetary import (
@@ -26,6 +26,8 @@ from app.services.diagnosis.composite import (
     analyze_composite_research,
     composite_to_dict,
 )
+from app.algorithms.gear.planetary.types import PlanetaryParameters
+from app.services.diagnosis.configuration import configuration_evidence
 from app.services.diagnosis.adapters import adapt_method_result
 from app.services.diagnosis.domain import DiagnosisKey
 
@@ -209,13 +211,17 @@ def _run_composite_method(
     """同一研究调度边界，GET与POST复用；不写生产缓存或调用生产聚合。"""
     import numpy as np
 
+    engine = DiagnosisEngine(
+        bearing_params=bearing_config_for_channel(getattr(device, "bearing_params", None), record.channel),
+        gear_teeth=gear_config_for_channel(getattr(device, "gear_teeth", None), record.channel),
+        diagnosis_key=DiagnosisKey(record.device_id, record.batch_index, record.channel, "none"),
+    )
+    signal = signal[: int(sample_rate * min(engine.profile["sampling"]["window_seconds"], 5.0))]
     internal = COMPOSITE_METHODS[method][0]
     geometry = None
     reason = None
     if internal in {"vmd_amfm", "modulation_bispectrum", "cvs_med_msb"}:
-        config = gear_config_for_channel(
-            device.gear_teeth if device else None, record.channel
-        )
+        config = engine.gear_teeth
         if not config:
             reason = "missing_mechanical_geometry"
         elif is_planetary_config(config):
@@ -259,6 +265,7 @@ def _run_composite_method(
         )
     return {
         **composite_to_dict(diagnosis),
+        "configuration": configuration_evidence(engine.profile, sample_rate_hz=sample_rate),
         "device_id": record.device_id,
         "batch_index": record.batch_index,
         "channel": record.channel,
@@ -358,7 +365,8 @@ async def get_channel_method_analysis(
 
     try:
         sample_rate = waveform.sample_rate
-        signal = waveform.signals[f"ch{channel}"][: int(sample_rate * 5)]
+        sampling = sampling_parameters_for_channel(getattr(device, "bearing_params", None), getattr(device, "gear_teeth", None), channel)
+        signal = waveform.signals[f"ch{channel}"][: int(sample_rate * min(sampling["window_seconds"], 5.0))]
         if detrend:
             signal = prepare_signal(signal, detrend=True)
 
@@ -480,6 +488,7 @@ async def get_channel_method_analysis(
         if method in planetary_methods:
             engine = DiagnosisEngine(
                 denoise_method=denoise_method,
+                bearing_params=bearing_params,
                 gear_teeth=gear_teeth,
                 diagnosis_key=diagnosis_key,
             )
@@ -493,18 +502,20 @@ async def get_channel_method_analysis(
                 raw = analyze_planetary_gear(
                     arr,
                     sample_rate,
-                    gear_teeth,
+                    engine.gear_teeth,
                     order_analysis=order_analysis,
                     include_tsa=selected == "tsa_residual",
                     methods=(selected,),
+                    parameters=PlanetaryParameters(**engine.gear_options["planetary_parameters"]),
                 )
+                raw["configuration"] = configuration_evidence(engine.profile, sample_rate_hz=sample_rate)
                 return adapt_method_result(
                     raw,
                     key=diagnosis_key,
                     object_id="gear",
                     method="planetary_gear",
                     signal=signal,
-                    physical_parameters=bool(gear_teeth),
+                    physical_parameters=bool(engine.gear_teeth),
                 )
 
             result = await asyncio.to_thread(analyze_selected_planetary)
@@ -549,7 +560,7 @@ async def get_channel_research_analysis(
         default="none",
         description="none/wavelet/vmd/wavelet_vmd/wavelet_lms/emd/ceemdan/savgol/wavelet_packet/ceemdan_wp/eemd",
     ),
-    max_seconds: float = Query(default=5.0, ge=1.0, le=10.0),
+    max_seconds: Optional[float] = Query(default=None, ge=1.0, le=5.0),
     db: Session = Depends(get_db),
     bearing_options: dict = Depends(get_bearing_options),
     rot_freq_hz: Optional[float] = Query(default=None, gt=0),
@@ -573,7 +584,9 @@ async def get_channel_research_analysis(
 
     try:
         sample_rate = waveform.sample_rate
-        signal = waveform.signals[f"ch{channel}"][: int(sample_rate * min(max_seconds, 5.0))]
+        sampling = sampling_parameters_for_channel(getattr(device, "bearing_params", None), getattr(device, "gear_teeth", None), channel)
+        seconds = min(max_seconds if max_seconds is not None else sampling["window_seconds"], 5.0)
+        signal = waveform.signals[f"ch{channel}"][: int(sample_rate * seconds)]
         if detrend:
             signal = prepare_signal(signal, detrend=True)
 
@@ -600,7 +613,7 @@ async def get_channel_research_analysis(
             sample_rate,
             rot_freq_hz,
             profile,
-            max_seconds,
+            seconds,
         )
 
         logger.info(

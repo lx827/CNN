@@ -44,7 +44,7 @@ export const getChannelResearchAnalysis = async (deviceId, batchIndex, channel, 
     detrend: config.detrend ?? false,
     profile: config.profile || 'balanced',
     denoise: config.denoise || 'none',
-    max_seconds: config.max_seconds || 5,
+    ...(config.max_seconds != null ? { max_seconds: config.max_seconds } : {}),
   }
   const res = await request.get(`/api/data/${deviceId}/${batchIndex}/${channel}/research-analysis`, { params, paramsSerializer: { indexes: null } })
   return res

@@ -9,7 +9,9 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "server"))
+from experiment_config import load_experiment, physical_config, resolution, limited, require_cqu
 from app.services.diagnosis.engine import DiagnosisEngine
+from app.services.diagnosis.domain import DiagnosisKey
 
 
 def binary_metrics(truth, predicted):
@@ -37,15 +39,17 @@ def extract(manifest, cfg, splits=("train", "validation")):
             groups.setdefault(entry["record_id"], entry)
     rows = []
     samples = int(cfg["sample_rate_hz"] * cfg["window_seconds"])
-    for i, entry in enumerate(groups.values(), 1):
+    for i, entry in enumerate(limited(groups.values(), cfg), 1):
         group_dir = Path(entry["original_path"]).parent
         for channel, physical in cfg["channels"].items():
             path = group_dir / f"{group_dir.name}#6-{channel}.tim"
             signal = (np.fromfile(path, dtype="<i4", count=samples) >> 8).astype(float)
             rotation = entry["motor_rpm"] / 60 * physical["reference_speed_ratio"]
             engine = DiagnosisEngine(
-                bearing_params=cfg["bearing_geometry"],
-                gear_teeth=physical,
+                dataset_profile=cfg["_resolved_profile"],
+                bearing_params={**cfg["bearing_geometry"], "calibration_disabled": True},
+                gear_teeth={**physical, "calibration_disabled": True},
+                diagnosis_key=DiagnosisKey(entry["record_id"], 1, int(channel), cfg["_resolved_profile"]["analysis"]["denoise_method"]),
                 bearing_method=cfg["methods"]["bearing"],
                 gear_method=cfg["methods"]["gear"],
             )
@@ -57,6 +61,7 @@ def extract(manifest, cfg, splits=("train", "validation")):
             )
             rows.append(
                 {
+                    "configuration": resolution(cfg),
                     "record_id": entry["record_id"],
                     "split": entry["split"],
                     "channel": channel,
@@ -76,7 +81,7 @@ def select_rule(rows, object_id, cfg):
             (metric, field)
             for row in rows
             for metric, values in row[object_id].items()
-            for field in ("value", "snr")
+            for field in cfg["calibration_numeric_fields"]
             if isinstance(values.get(field), (int, float))
             and np.isfinite(values[field])
             and values.get("evaluable", True)
@@ -115,7 +120,7 @@ def select_rule(rows, object_id, cfg):
         thresholds = np.unique(
             np.quantile(train, np.linspace(0, 1, cfg["threshold_quantile_count"]))
         )
-        for direction in ("above", "below"):
+        for direction in cfg["calibration_directions"]:
             candidates = []
             for threshold in thresholds:
                 prediction = (
@@ -161,14 +166,28 @@ def select_rule(rows, object_id, cfg):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--manifest", type=Path, required=True)
+    parser.add_argument("--manifest", type=Path)
     parser.add_argument(
-        "--config", type=Path, default=ROOT / "scripts/cqu_closeout_config.json"
+        "--config", type=Path, default=ROOT / "configs/experiments/closeout_demo.yaml"
     )
+    parser.add_argument("--dataset-profile")
+    parser.add_argument("--limit", type=int, help="仅提取N条原始记录，不重新选择阈值")
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    cfg = json.loads(args.config.read_text(encoding="utf-8-sig"))
-    manifest = json.loads(args.manifest.read_text(encoding="utf-8-sig"))
+    cfg = load_experiment(args.config, args.dataset_profile)
+    require_cqu(cfg)
+    cfg = physical_config(cfg)
+    if args.limit is not None:
+        cfg["limit_records"] = args.limit
+    if args.output:
+        cfg["output"] = str(args.output)
+    manifest = json.loads((args.manifest or ROOT / cfg["manifest"]).read_text(encoding="utf-8-sig"))
     rows = extract(manifest, cfg)
+    if args.limit is not None:
+        output = args.output or ROOT / cfg["calibration_metrics_output"]
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(json.dumps({"configuration": resolution(cfg), "rows": rows}, ensure_ascii=False, indent=2), encoding="utf-8")
+        return
     profiles = {}
     for channel in cfg["channels"]:
         selected = [r for r in rows if r["channel"] == channel]
@@ -187,7 +206,7 @@ def main():
     output.write_text(
         json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8"
     )
-    cache = ROOT / "server/tests/output/cqu_calibration_metrics.json"
+    cache = ROOT / cfg["calibration_metrics_output"]
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps(profiles, ensure_ascii=False, indent=2))

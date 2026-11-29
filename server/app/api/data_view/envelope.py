@@ -1,15 +1,14 @@
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import Device
 from app.schemas import DiagnosisResponse
 from app.services.diagnosis.signal_utils import (
-    estimate_rot_freq_spectrum as _estimate_rot_freq_spectrum,
     DenoisingError,
 )
 from .errors import denoising_http_error, configured_denoise
-from app.services.diagnosis import DiagnosisEngine, BearingMethod, DenoiseMethod
+from app.services.diagnosis import DiagnosisEngine, BearingMethod
 from app.services.diagnosis.domain import DiagnosisKey
 from app.services.diagnosis.gear.planetary import gear_config_for_channel
 from . import (
@@ -19,11 +18,9 @@ from . import (
     _sanitize_for_json,
     _load_channel_waveform,
 )
-from datetime import datetime
 from .bearing_options import get_bearing_options
-from .channel_parameters import bearing_config_for_channel, calibration_parameters_for_request
+from .channel_parameters import bearing_config_for_channel, calibration_parameters_for_request, sampling_parameters_for_channel
 import logging
-import numpy as np
 import asyncio
 
 logger = logging.getLogger(__name__)
@@ -36,7 +33,7 @@ async def get_channel_envelope(
     device_id: str,
     batch_index: int,
     channel: int,
-    max_freq: Optional[int] = 1000,
+    max_freq: Optional[float] = Query(default=None, gt=0),
     detrend: bool = Query(default=False, description="是否线性去趋势"),
     method: str = Query(
         default="envelope",
@@ -57,10 +54,12 @@ async def get_channel_envelope(
     """
     waveform = _load_channel_waveform(db, device_id, batch_index, channel)
     record = waveform.records[0]
+    device = db.query(Device).filter(Device.device_id == device_id).first()
 
     try:
         sample_rate = waveform.sample_rate
-        signal = waveform.signals[f"ch{channel}"][: int(sample_rate * 5)]
+        sampling = sampling_parameters_for_channel(getattr(device, "bearing_params", None), getattr(device, "gear_teeth", None), channel)
+        signal = waveform.signals[f"ch{channel}"][: int(sample_rate * min(sampling["window_seconds"], 5.0))]
         if detrend:
             signal = prepare_signal(signal, detrend=True)
 
@@ -70,7 +69,6 @@ async def get_channel_envelope(
             )
 
         # 获取设备参数
-        device = db.query(Device).filter(Device.device_id == device_id).first()
         bearing_params = {}
         gear_teeth = {}
         if device:
@@ -122,8 +120,8 @@ async def get_channel_envelope(
             signal,
             sample_rate,
             rot_freq_hz,
-            True,
-            float(max_freq or 1000.0),
+            None,
+            max_freq,
         )
 
         # 新契约直接返回结构化 spectrum、band、features 和 evaluation。

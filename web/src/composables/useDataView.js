@@ -770,7 +770,7 @@ export function useDataView() {
         selectedDevice.value.device_id,
         selectedBatch.value.batch_index,
         selectedChannel.value,
-        1000,
+        undefined,
         enableDetrend.value,
         envelopeMethod.value,
         denoiseMethod.value
