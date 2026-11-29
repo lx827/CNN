@@ -373,3 +373,7 @@ Research 的单方法/all/ensemble 结果直接读顶层完整 Domain；局部�
 
 *文档生成时间：2026-05-17*
 *维护者：AI Agent（修改前端代码时请务必同步更新）*
+
+## 联合模型诊断
+
+DiagnosisDetail组合NeuralPrediction展示同一诊断快照的neural_prediction，沿用通道诊断加载与重分析请求。模型相似度和传统诊断各自呈现，模型不足整窗时显示长度提示。
