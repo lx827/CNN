@@ -30,8 +30,8 @@ export function mechanicalGearForm(config = {}) {
 }
 
 export function mechanicalGearPayload(config = {}) {
-  if (config.gear_type === "planetary") {
-    return Object.fromEntries(["gear_type", "sun", "ring", "planet", "planet_count", "reference_axis", "fixed_member"].map(key => [key, config[key] ?? null]))
-  }
-  return { input: config.input ?? null, output: config.output ?? null }
+  const payload = { ...config }
+  const inactive = config.gear_type === "planetary" ? ["input", "output"] : ["gear_type", "sun", "ring", "planet", "planet_count", "reference_axis", "fixed_member"]
+  for (const key of inactive) delete payload[key]
+  return payload
 }

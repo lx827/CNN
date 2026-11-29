@@ -84,3 +84,13 @@ class BearingGeometry:
             * (1.0 - ratio**2),
             "FTF": 0.5 * rot_frequency_hz * (1.0 - ratio),
         }
+
+
+@dataclass(frozen=True)
+class PublishedFaultOrders:
+    """来源已公布的完整特征阶次；只换算频率，不反推几何。"""
+
+    orders: dict[str, float]
+
+    def fault_frequencies(self, rot_frequency_hz: float) -> dict[str, float]:
+        return {name: order * rot_frequency_hz for name, order in self.orders.items()}

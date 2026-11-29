@@ -1,0 +1,28 @@
+id: cwru
+dataset_id: cwru
+label: CWRU 12 kHz 驱动端轴承
+description: SKF6205 官方特征阶次；不由阶次反推轴承几何。
+extends: ../common.yaml
+sampling:
+  sample_rate_hz: 12000
+  units: null
+mechanics:
+  bearing_geometry: null
+  bearing_characteristic_orders:
+    BPFO: 3.5848
+    BPFI: 5.4152
+    2BSF: 4.7135
+    FTF: 0.39828
+  geometry_source: engineering.case.edu/bearingdatacenter/bearing-information；SKF6205
+    驱动端官方特征阶次
+  prerequisites:
+  - 原始记录 RPM 可作为该记录标量速度；不得用其他记录速度代填。
+  - 几何未知，特征阶次不冒充已证实几何。
+  channels:
+    '1':
+      bearing_params: null
+      gear_teeth: null
+      reference_speed_ratio: 1.0
+analysis:
+  objects:
+  - bearing

@@ -12,16 +12,23 @@ from typing import Any, Dict, Mapping, Optional
 import numpy as np
 
 from app.algorithms.bearing.analysis import analyze_envelope_spectrum
-from app.algorithms.bearing.evaluation import evaluate_envelope
+from app.algorithms.bearing.evaluation import EnvelopeThresholds, evaluate_envelope
+from app.algorithms.gear.fixed_axis.evaluation import FixedAxisThresholds
+from app.algorithms.gear.fixed_axis.cepstrum import CARParameters
+from app.algorithms.gear.fixed_axis.types import TSAParameters
 from app.algorithms.bearing.envelope import EnvelopeParameters
 from app.algorithms.core import Spectrum
 from app.algorithms.gear.planetary.types import (
     PlanetaryBaseline,
+    PlanetaryParameters,
     PlanetaryMomentHistory,
 )
-from app.algorithms.mechanics import BearingGeometry, FixedAxisGearGeometry
+from app.algorithms.mechanics import BearingGeometry, FixedAxisGearGeometry, PublishedFaultOrders
 from app.algorithms.order import (
     AutomaticOrderPipeline,
+    FrameParameters,
+    RidgeParameters,
+    SpeedSearchRange,
     ConstantSpeedOrderPipeline,
     LocalSpeedEstimates,
     OrderAnalysis,
@@ -36,6 +43,7 @@ from .adapters import adapt_method_result, combine_method_results, unavailable_r
 from .advanced_bearing import ADVANCED_BEARING_METHODS, analyze_advanced_bearing
 from .calibration import apply_calibration, calibration_rule
 from .domain import DiagnosisKey
+from .configuration import resolve_configuration, configuration_evidence
 from .features import compute_time_features, has_bearing_params, has_gear_params
 from .gear.planetary import analyze_planetary_gear, is_planetary_config
 from .signal_utils import denoise_signal, linear_detrend, prepare_signal
@@ -49,6 +57,8 @@ def bearing_geometry_from_config(
         return None
     if not isinstance(values, Mapping):
         raise ValueError("轴承参数必须是字典或 None")
+    if values.get("characteristic_orders"):
+        return PublishedFaultOrders(values["characteristic_orders"])
     required = ("n", "d", "D")
     if any(key not in values or values[key] is None for key in required):
         raise ValueError("轴承参数 n、d、D 必须完整配置")
@@ -61,7 +71,9 @@ def bearing_geometry_from_config(
             raise ValueError("滚动体数量必须是整数")
         roller_diameter = float(values["d"])
         pitch_diameter = float(values["D"])
-        alpha = float(values.get("alpha") or 0.0)
+        if "alpha" in values and values["alpha"] is None:
+            raise ValueError("接触角尚未确认，不能构造物理故障频率")
+        alpha = float(values.get("alpha", 0.0))
     except (TypeError, ValueError) as exc:
         raise ValueError(f"轴承参数格式错误: {exc}") from exc
     return BearingGeometry(
@@ -131,50 +143,44 @@ class DiagnosisEngine:
     def __init__(
         self,
         strategy=DiagnosisStrategy.STANDARD,
-        bearing_method=BearingMethod.ENVELOPE,
-        gear_method=GearMethod.STANDARD,
-        denoise_method=DenoiseMethod.NONE,
+        bearing_method=None,
+        gear_method=None,
+        denoise_method=None,
         bearing_params: Optional[Dict] = None,
         gear_teeth: Optional[Dict] = None,
         bearing_options: Optional[Dict] = None,
         planetary_baseline: Optional[PlanetaryBaseline] = None,
         planetary_history: Optional[PlanetaryMomentHistory] = None,
         diagnosis_key: Optional[DiagnosisKey] = None,
+        dataset_profile=None,
     ):
-        # 兼容字符串传入
-        self.strategy = (
-            strategy
-            if isinstance(strategy, DiagnosisStrategy)
-            else DiagnosisStrategy(strategy)
+        """方法显式入参优先；未指定时消费来源 YAML；来源也可由机械配置继承。"""
+        self.profile, self.bearing_params, self.gear_teeth = resolve_configuration(
+            dataset_profile, bearing_params, gear_teeth,
+            diagnosis_key.channel if diagnosis_key else 1,
         )
-        self.bearing_method = (
-            bearing_method
-            if isinstance(bearing_method, BearingMethod)
-            else BearingMethod(bearing_method)
-        )
-        self.gear_method = (
-            gear_method
-            if isinstance(gear_method, GearMethod)
-            else GearMethod(gear_method)
-        )
-        self.denoise_method = (
-            denoise_method
-            if isinstance(denoise_method, DenoiseMethod)
-            else DenoiseMethod(denoise_method)
-        )
-        self.bearing_params = bearing_params or {}
-        self.gear_teeth = gear_teeth or {}
-        self.bearing_options = dict(bearing_options or {})
+        analysis = self.profile["analysis"]
+        self.strategy = DiagnosisStrategy(strategy)
+        self.bearing_method = BearingMethod(bearing_method or analysis["bearing_method"])
+        self.gear_method = GearMethod(gear_method or analysis["gear_method"])
+        self.denoise_method = DenoiseMethod(denoise_method or analysis["denoise_method"])
+        self.bearing_options = {
+            **analysis["bearing_options"].get(self.bearing_method.value, {}),
+            **(bearing_options or {}),
+        }
+        self.explicit_bearing_options = dict(bearing_options or {})
+        self.gear_options = analysis["gear_options"]
+        self.bearing_thresholds = EnvelopeThresholds(**analysis["bearing_thresholds"])
+        self.gear_thresholds = FixedAxisThresholds(**analysis["gear_thresholds"])
         self.planetary_baseline = planetary_baseline
         self.planetary_history = planetary_history
-        self.diagnosis_key = diagnosis_key or DiagnosisKey(
-            "interactive", 1, 1, self.denoise_method.value
-        )
+        self.diagnosis_key = diagnosis_key or DiagnosisKey("interactive", 1, 1, self.denoise_method.value)
 
     def preprocess(self, signal: np.ndarray) -> np.ndarray:
-        """去趋势后由唯一业务入口执行去噪；失败显式向上游传播。"""
+        """来源配置决定去趋势和方法参数；去噪错误由调用方保留。"""
         arr = prepare_signal(np.asarray(signal, dtype=np.float64), detrend=True)
-        return denoise_signal(arr, self.denoise_method.value)
+        options = self.profile["analysis"]["denoise_options"].get(self.denoise_method.value, {})
+        return denoise_signal(arr, self.denoise_method.value, options=options)
 
     @staticmethod
     def _order_speed_summary(analysis: OrderAnalysis) -> tuple[Optional[float], float]:
@@ -200,7 +206,8 @@ class DiagnosisEngine:
         estimation_signal: Optional[np.ndarray] = None,
     ) -> OrderAnalysis:
         """转速/阶次统一入口；估计信号与故障增强信号显式分离。"""
-        parameters = OrderParameters(samples_per_revolution=1024, max_order=50)
+        configured = self.profile["analysis"]["order_parameters"]
+        parameters = OrderParameters(**{key: value for key, value in configured.items() if key not in {"frame_parameters", "ridge_parameters", "search"}})
         if rot_freq is not None:
             if not np.isfinite(rot_freq) or rot_freq <= 0:
                 raise ValueError("已知转频必须是有限正数；未知转频请传 None")
@@ -209,7 +216,12 @@ class DiagnosisEngine:
                 fs,
                 ScalarSpeed(float(rot_freq), "caller_supplied"),
             )
-        return AutomaticOrderPipeline(parameters=parameters).run(
+        return AutomaticOrderPipeline(
+            parameters=parameters,
+            frame_parameters=FrameParameters(**configured["frame_parameters"]),
+            ridge_parameters=RidgeParameters(**configured["ridge_parameters"]),
+            search=SpeedSearchRange(**configured["search"]),
+        ).run(
             signal,
             fs,
             estimation_signal=estimation_signal,
@@ -234,13 +246,15 @@ class DiagnosisEngine:
         signal,
         fs,
         rot_freq=None,
-        preprocess=True,
-        max_freq=1000.0,
+        preprocess=None,
+        max_freq=None,
         _cached_order=None,
     ):
         """对象算法与业务状态适配的唯一公共轴承入口。"""
         if rot_freq is not None and (not np.isfinite(rot_freq) or rot_freq <= 0):
             raise ValueError("已知转频必须是有限正数；未知转频请传 None")
+        preprocess = (self.profile["sampling"]["preprocess"] or self.denoise_method != DenoiseMethod.NONE) if preprocess is None else preprocess
+        max_freq = self.profile["sampling"]["max_display_frequency_hz"] if max_freq is None else max_freq
         variant = f"mckd_{self.bearing_options['target_fault']}" if self.bearing_method == BearingMethod.MCKD and self.bearing_options.get("target_fault") else None
         rule = calibration_rule(self.bearing_params, "bearing", self.bearing_method.value, self.denoise_method.value, variant)
         if rule is not None:
@@ -254,14 +268,15 @@ class DiagnosisEngine:
                 max_freq=max_freq,
                 _cached_order=_cached_order,
             )
-            raw = apply_calibration(raw, self.bearing_params, "bearing", self.denoise_method.value, window_seconds=len(signal) / fs, sample_rate_hz=fs)
+            raw = apply_calibration(raw, self.bearing_params, "bearing", self.denoise_method.value, window_seconds=len(signal) / fs, sample_rate_hz=fs, method_options=self.bearing_options)
+            raw["configuration"] = {**configuration_evidence(self.profile, sample_rate_hz=fs), "effective_method": raw["method"], "effective_bearing_options": self.bearing_options, "bearing_params": self.bearing_params, "gear_teeth": self.gear_teeth, "window_seconds": len(signal) / fs, "preprocess": preprocess}
             return adapt_method_result(
                 raw,
                 key=self.diagnosis_key,
                 object_id="bearing",
                 method=self.bearing_method.value,
                 signal=signal,
-                physical_parameters=has_bearing_params(self.bearing_params),
+                physical_parameters=has_bearing_params(self.bearing_params) or bool(self.bearing_params.get("characteristic_orders")),
             )
         except Exception as exc:
             return unavailable_result(
@@ -330,13 +345,11 @@ class DiagnosisEngine:
             # 包络本身不是快速变速补偿算法；std 仅用于故障频率搜索容差。
 
         # 变速工况：转速变异 > 10% 时对信号线性去趋势
-        if rot_freq is not None and rot_freq > 0 and rot_std / rot_freq > 0.10:
+        if rot_freq is not None and rot_freq > 0 and rot_std / rot_freq > self.profile["analysis"]["order_parameters"]["frame_parameters"]["varying_speed_cv_threshold"]:
             arr = linear_detrend(arr)
 
         geometry = bearing_geometry_from_config(self.bearing_params)
-        variant = f"mckd_{self.bearing_options['target_fault']}" if self.bearing_method == BearingMethod.MCKD and self.bearing_options.get("target_fault") else None
-        calibrated = calibration_rule(self.bearing_params, "bearing", self.bearing_method.value, self.denoise_method.value, variant)
-        options = {**(calibrated.get("bearing_options", {}) if calibrated else {}), **self.bearing_options}
+        options = self.bearing_options
         if self.bearing_method.value in ADVANCED_BEARING_METHODS:
             result = analyze_advanced_bearing(
                 self.bearing_method.value,
@@ -346,12 +359,13 @@ class DiagnosisEngine:
                 rot_freq,
                 rot_std,
                 options=options,
+                thresholds=self.bearing_thresholds,
                 max_freq=max_freq,
             )
             result.update(strategy=self.strategy.value, rot_freq_hz=rot_freq)
             return result
         if self.bearing_method == BearingMethod.ENVELOPE:
-            pipeline = BearingEnvelopePipeline(geometry=geometry, parameters=EnvelopeParameters(**{key: value for key, value in options.items() if key in {item.name for item in fields(EnvelopeParameters)}}))
+            pipeline = BearingEnvelopePipeline(geometry=geometry, thresholds=self.bearing_thresholds, parameters=EnvelopeParameters(**{key: value for key, value in options.items() if key in {item.name for item in fields(EnvelopeParameters)}}))
             diagnosis = pipeline.run(
                 arr,
                 fs,
@@ -410,7 +424,7 @@ class DiagnosisEngine:
                     rot_frequency_hz=rot_freq,
                     rot_frequency_std_hz=rot_std,
                 )
-                evaluation = evaluate_envelope(analysis)
+                evaluation = evaluate_envelope(analysis, self.bearing_thresholds)
             metadata = {
                 key: value
                 for key, value in result.items()
@@ -465,7 +479,13 @@ class DiagnosisEngine:
     ) -> Dict[str, Any]:
         """定轴业务适配；数学与阈值均委托独立 Pipeline。"""
         geometry = FixedAxisGearGeometry(input_teeth=z_in) if z_in > 0 else None
-        pipeline = FixedAxisGearPipeline(geometry=geometry)
+        pipeline = FixedAxisGearPipeline(
+            geometry=geometry,
+            tsa_parameters=TSAParameters(**self.gear_options["tsa_parameters"]),
+            car_parameters=CARParameters(**self.gear_options["car_parameters"]),
+            n_sidebands=self.gear_options["n_sidebands"],
+            thresholds=self.gear_thresholds,
+        )
         diagnosis = pipeline.run(
             arr,
             fs,
@@ -586,16 +606,18 @@ class DiagnosisEngine:
         return result
 
     def analyze_gear(
-        self, signal, fs, rot_freq=None, preprocess=True, _cached_order=None
+        self, signal, fs, rot_freq=None, preprocess=None, _cached_order=None
     ):
         if rot_freq is not None and (not np.isfinite(rot_freq) or rot_freq <= 0):
             raise ValueError("已知转频必须是有限正数；未知转频请传 None")
+        preprocess = (self.profile["sampling"]["preprocess"] or self.denoise_method != DenoiseMethod.NONE) if preprocess is None else preprocess
         rule = calibration_rule(self.gear_teeth, "gear", self.gear_method.value, self.denoise_method.value)
         if rule is not None:
             preprocess = rule.get("preprocess", preprocess)
         try:
             raw = self._analyze_gear(signal, fs, rot_freq, preprocess, _cached_order)
             raw = apply_calibration(raw, self.gear_teeth, "gear", self.denoise_method.value, window_seconds=len(signal) / fs, sample_rate_hz=fs)
+            raw["configuration"] = {**configuration_evidence(self.profile, sample_rate_hz=fs), "effective_method": raw["method"], "gear_teeth": self.gear_teeth, "window_seconds": len(signal) / fs, "preprocess": preprocess}
             return adapt_method_result(
                 raw,
                 key=self.diagnosis_key,
@@ -646,6 +668,7 @@ class DiagnosisEngine:
                 self.gear_teeth,
                 order_analysis=analysis,
                 include_tsa=self.gear_method == GearMethod.ADVANCED,
+                parameters=PlanetaryParameters(**self.gear_options["planetary_parameters"]),
                 baseline=self.planetary_baseline,
                 history=self.planetary_history,
             )
@@ -695,7 +718,8 @@ class DiagnosisEngine:
             rot_freq=rot_freq,
             profile=profile,
             max_seconds=max_seconds,
-            bearing_options=self.bearing_options,
+            bearing_options=self.explicit_bearing_options,
+            dataset_profile=self.profile,
             diagnosis_key=self.diagnosis_key,
         )
 
@@ -712,6 +736,7 @@ class DiagnosisEngine:
             denoise_method=self.denoise_method.value,
             rot_freq=rot_freq,
             profile="exhaustive",
-            bearing_options=self.bearing_options,
+            bearing_options=self.explicit_bearing_options,
+            dataset_profile=self.profile,
             diagnosis_key=self.diagnosis_key,
         )

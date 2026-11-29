@@ -1,0 +1,34 @@
+id: ottawa
+dataset_id: ottawa_bearing
+label: Ottawa 变速轴承
+description: 200 kHz ER16K 振动与编码器；接触角和编码器每转脉冲数未证实。
+extends: ../common.yaml
+sampling:
+  sample_rate_hz: 200000
+  units: null
+mechanics:
+  bearing_geometry:
+    n: 9
+    d: 7.94
+    D: 38.52
+    alpha: null
+  bearing_characteristic_orders:
+    BPFO: 3.57
+    BPFI: 5.43
+  geometry_source: Huang/Baddour 2018 Table 1；DOI 10.1016/j.dib.2018.11.019
+  prerequisites:
+  - 接触角未证实，保留未知。
+  - 编码器 Channel_2 是原始脉冲，不能当作 Hz；每转脉冲数未核实。
+  - 每条记录具有自己的变速过程，不能统一生成速度曲线。
+  channels:
+    '1':
+      bearing_params:
+        n: 9
+        d: 7.94
+        D: 38.52
+        alpha: null
+      gear_teeth: null
+      reference_speed_ratio: null
+analysis:
+  objects:
+  - bearing

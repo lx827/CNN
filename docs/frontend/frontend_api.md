@@ -174,6 +174,8 @@ await reanalyzeBatch('WTG-001', 1);
 
 ### 2.7 api/devices.js — 设备配置
 
+`getDiagnosisProfiles()` 获取 `/api/devices/diagnosis-profiles` 的完整解析来源列表。设置页机械参数卡接收 `diagnosisProfiles/selectedProfile/savedProfileLabel`，发送 `profile-change/load-profile`：两者均重建目标来源的机械参数与速度比并移除旧来源校准标识；表单展示继承字段，保存时只写入与来源不同的明确覆盖。来源选择保存于 `bearing_params.diagnosis_profile`，空值使用共用 YAML 与手工参数。保留采集采样率与通道非表单元数据；变更后提示重新诊断，综合结果显示其配置来源。
+
 **文件路径**：`src/api/devices.js`（原 `api/device.js`，2026-11 更名）
 
 | 函数名 | 参数 | 返回值 | 后端 URL | 调用组件 |

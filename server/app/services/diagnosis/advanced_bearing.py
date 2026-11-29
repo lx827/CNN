@@ -108,6 +108,7 @@ def analyze_advanced_bearing(
     rot_std: float = 0.0,
     options: Optional[Mapping] = None,
     max_freq: float = 1000.0,
+    thresholds=None,
 ) -> dict:
     """增强类复用标准包络评估；SC/SCoh 始终保留专属循环频率评估。"""
     options = dict(options or {})
@@ -125,7 +126,7 @@ def analyze_advanced_bearing(
         return unavailable(method, "varying_speed_requires_continuous_phase_pipeline")
     if method == "mckd" and not options.get("target_fault"):
         result = analyze_advanced_bearing(
-            "med", signal, fs, geometry, rot_freq, rot_std, max_freq=max_freq
+            "med", signal, fs, geometry, rot_freq, rot_std, max_freq=max_freq, thresholds=thresholds
         )
         result.update(
             requested_method="mckd", fallback_reason="missing_explicit_target_fault"
@@ -139,6 +140,10 @@ def analyze_advanced_bearing(
             geometry=geometry,
             rot_frequency_hz=rot_freq,
             segment_length=options.get("segment_length", 512),
+            overlap_ratio=options.get("overlap_ratio", 0.75),
+            relative_tolerance=options.get("relative_tolerance", 0.03),
+            coherence_threshold=options.get("coherence_threshold", 0.2),
+            background_ratio_threshold=options.get("background_ratio_threshold", 3.0),
         )
         result = unavailable(method, cyclic.reason)
         result.update(
@@ -179,7 +184,7 @@ def analyze_advanced_bearing(
     if enhanced.representation is None:
         return result
     rep = enhanced.representation
-    pipeline = BearingEnvelopePipeline(geometry=geometry)
+    pipeline = BearingEnvelopePipeline(geometry=geometry, **({"thresholds": thresholds} if thresholds is not None else {}))
     extracted = pipeline.analyze_representation(
         rep,
         rot_frequency_hz=rot_freq,

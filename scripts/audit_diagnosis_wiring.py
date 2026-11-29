@@ -23,6 +23,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from experiment_config import load_experiment, physical_config, resolution, limited, require_cqu
 from app.api.data_view import router
 from app.api.data_view.research import METHOD_INFO
 from app.database import Base, get_db
@@ -59,13 +60,13 @@ def summarize_result(response):
 def run(config, sections, labels, methods):
     bundle_dir = ROOT / config["bundle"]
     bundle = json.loads((bundle_dir / "bundle.json").read_text(encoding="utf-8"))
-    physical = bundle["config"]
+    physical = physical_config(config)
     output = ROOT / config["output"]
     output.mkdir(parents=True, exist_ok=True)
     database = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(database)
     sessions = sessionmaker(bind=database)
-    selected = [record for record in bundle["records"] if not labels or record["expected_label"] in labels]
+    selected = limited([record for record in bundle["records"] if not labels or record["expected_label"] in labels], config)
     with sessions() as db:
         for record in selected:
             bearings = {channel: {
@@ -73,9 +74,10 @@ def run(config, sections, labels, methods):
                 "reference_speed_ratio": values["reference_speed_ratio"],
                 **({"calibration_profile": config["calibration_profile_template"].format(channel=channel)} if config["calibration_profiles"] else {}),
             } for channel, values in physical["channels"].items()}
+            bearings["diagnosis_profile"] = config["dataset_profile"]
             gears = {channel: {**values, **({"calibration_profile": config["calibration_profile_template"].format(channel=channel)} if config["calibration_profiles"] else {})}
                      for channel, values in physical["channels"].items()}
-            db.add(Device(device_id=record["device_id"], name=record["name"], channel_count=len(bearings),
+            db.add(Device(device_id=record["device_id"], name=record["name"], channel_count=len(physical["channels"]),
                           sample_rate=record["sample_rate_hz"], bearing_params=bearings, gear_teeth=gears))
             for channel in config["channels"]:
                 db.add(SensorData(device_id=record["device_id"], batch_index=101, channel=channel,
@@ -104,7 +106,7 @@ def run(config, sections, labels, methods):
             row = {
                 "label": record["expected_label"], "record_id": record["record_id"], "channel": channel,
                 "section": section, "method": name, "http_status": response.status_code,
-                "request_parameters": params, "elapsed_seconds": round(time.perf_counter() - started, 3), **result,
+                "configuration": resolution(config), "request_parameters": params, "elapsed_seconds": round(time.perf_counter() - started, 3), **result,
             }
             stream.write(json.dumps(row, ensure_ascii=False) + "\n")
             stream.flush()
@@ -119,7 +121,7 @@ def run(config, sections, labels, methods):
                     for method in advertised:
                         if methods and method not in methods:
                             continue
-                        params = {"method": method, "denoise": "none", "rot_freq_hz": rotation, **config["bearing_options"]}
+                        params = {"method": method, "denoise": config["_resolved_profile"]["analysis"]["denoise_method"], "rot_freq_hz": rotation, **config["bearing_options"]}
                         execute(record, channel, "methods", method, base + "/method-analysis", params)
                 if "denoise" in sections:
                     for denoise in DenoiseMethod:
@@ -174,14 +176,21 @@ def write_matrices(output, rows):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", type=Path, default=ROOT / "scripts/audit_diagnosis_wiring.json")
+    parser.add_argument("--config", type=Path, default=ROOT / "configs/experiments/wiring.yaml")
     parser.add_argument("--sections", nargs="+", choices=("methods", "denoise"))
     parser.add_argument("--labels", nargs="+")
     parser.add_argument("--methods", nargs="+")
     parser.add_argument("--denoise", nargs="+", choices=[method.value for method in DenoiseMethod])
     parser.add_argument("--output", help="相对仓库根的报告目录")
+    parser.add_argument("--dataset-profile")
+    parser.add_argument("--limit", type=int)
     args = parser.parse_args()
-    config = json.loads(args.config.read_text(encoding="utf-8"))
+    config = load_experiment(args.config, args.dataset_profile)
+    require_cqu(config)
+    config["window_seconds"] = config["_resolved_profile"]["sampling"]["window_seconds"]
+    config["calibration_profile_template"] = config["_resolved_profile"]["calibration"]["channel_profile_template"]
+    if args.limit is not None:
+        config["limit_records"] = args.limit
     if args.denoise:
         config["denoise_methods"] = args.denoise
     if args.output:

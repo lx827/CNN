@@ -6,9 +6,37 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.database import get_db
-from app.models import Device
+from app.models import Device, Diagnosis
+from app.core.diagnosis_profiles import load_profile, list_profiles
+from app.services.diagnosis_store import summary_state
 
 router = APIRouter()
+
+
+@router.get("/diagnosis-profiles")
+def get_diagnosis_profiles():
+    """列出可选择的来源 YAML，包含共用配置合并后的完整字段。"""
+    return {"code": 200, "data": list_profiles()}
+
+
+def _validate_diagnosis_profile(value):
+    """来源标识必须指向已注册 YAML；空标识表示仅使用共用配置。"""
+    if not isinstance(value, dict):
+        return
+    profile_ids = {profile["id"] for profile in list_profiles()}
+    configs = [value, *(item for key, item in value.items() if key.isdigit() and isinstance(item, dict))]
+    for config in configs:
+        profile = config.get("diagnosis_profile")
+        if profile is not None and (not isinstance(profile, str) or profile and profile not in profile_ids):
+            raise HTTPException(status_code=422, detail="diagnosis_profile 必须为可选来源标识或空字符串")
+
+
+def _clear_diagnosis_cache(db, device):
+    """参数变更使旧诊断失效；测量原件和历史告警保留。"""
+    deleted = db.query(Diagnosis).filter(Diagnosis.device_id == device.device_id).delete(synchronize_session=False)
+    for field, value in summary_state(None).items():
+        setattr(device, field, value)
+    return deleted
 
 
 # ========== 边端专用接口（必须放在 /{device_id}/config 之前）==========
@@ -64,6 +92,7 @@ def get_device_config(device_id: str, db: Session = Depends(get_db)):
             "channel_names": device.channel_names,
             "gear_teeth": device.gear_teeth,
             "bearing_params": device.bearing_params,
+            "resolved_diagnosis_profile": load_profile(device.bearing_params["diagnosis_profile"]) if (device.bearing_params or {}).get("diagnosis_profile") else None,
             "compression_enabled": device.compression_enabled,
             "downsample_ratio": device.downsample_ratio,
         },
@@ -85,6 +114,11 @@ def update_device_config(device_id: str, payload: dict, db: Session = Depends(ge
     device = db.query(Device).filter(Device.device_id == device_id).first()
     if not device:
         raise HTTPException(status_code=404, detail="设备不存在")
+
+    for field in ("bearing_params", "gear_teeth"):
+        if field in payload:
+            _validate_diagnosis_profile(payload[field])
+    mechanical_changed = any(field in payload and payload[field] != getattr(device, field) for field in ("bearing_params", "gear_teeth"))
 
     # 更新允许的字段
     allowed_fields = [
@@ -140,6 +174,7 @@ def update_device_config(device_id: str, payload: dict, db: Session = Depends(ge
             setattr(device, field, value)
             updated[field] = value
 
+    cleared = _clear_diagnosis_cache(db, device) if mechanical_changed else 0
     db.commit()
 
     return {
@@ -148,6 +183,8 @@ def update_device_config(device_id: str, payload: dict, db: Session = Depends(ge
         "data": {
             "device_id": device.device_id,
             "updated": updated,
+            "diagnosis_cache_cleared": cleared,
+            "requires_reanalysis": mechanical_changed,
         },
     }
 
@@ -158,6 +195,9 @@ def update_batch_config(payload: dict, db: Session = Depends(get_db)):
     批量更新所有设备的配置参数
     只更新 payload 中存在的字段，不影响其他字段
     """
+    for field in ("bearing_params", "gear_teeth"):
+        if field in payload:
+            _validate_diagnosis_profile(payload[field])
     devices = db.query(Device).all()
     if not devices:
         return {
@@ -179,7 +219,9 @@ def update_batch_config(payload: dict, db: Session = Depends(get_db)):
     ]
 
     updated_count = 0
+    reanalysis_devices = []
     for device in devices:
+        mechanical_changed = any(field in payload and payload[field] != getattr(device, field) for field in ("bearing_params", "gear_teeth"))
         has_update = False
         for field in allowed_fields:
             if field in payload:
@@ -217,6 +259,9 @@ def update_batch_config(payload: dict, db: Session = Depends(get_db)):
                     )
                 setattr(device, field, value)
                 has_update = True
+        if mechanical_changed:
+            _clear_diagnosis_cache(db, device)
+            reanalysis_devices.append(device.device_id)
         if has_update:
             updated_count += 1
 
@@ -226,6 +271,7 @@ def update_batch_config(payload: dict, db: Session = Depends(get_db)):
         "message": f"已更新 {updated_count} 台设备",
         "data": {
             "updated_count": updated_count,
+            "requires_reanalysis": reanalysis_devices,
             "updated_fields": {k: v for k, v in payload.items() if k in allowed_fields},
         },
     }

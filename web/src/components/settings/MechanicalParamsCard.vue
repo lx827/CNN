@@ -16,6 +16,29 @@
         配置齿轮齿数和轴承几何参数后，系统可在频谱/包络/阶次分析中自动标定故障特征频率。
       </el-alert>
 
+      <el-form-item label="诊断配置来源">
+        <el-select v-model="form.bearing_params.diagnosis_profile" @change="$emit('profile-change')" style="width: 100%">
+          <el-option label="共用 YAML + 设备手工参数" value="" />
+          <el-option v-for="profile in diagnosisProfiles" :key="profile.id" :label="profile.label" :value="profile.id" />
+        </el-select>
+      </el-form-item>
+      <el-form-item label="当前保存来源"><el-text>{{ savedProfileLabel }}</el-text></el-form-item>
+      <el-alert type="info" :closable="false" style="margin-bottom: 16px">
+        选择来源会将该来源机械参数加载到表单，保存后生效。生效顺序：共用 YAML → 所选来源 YAML → 设备 / 通道手工参数 → 本次请求参数。
+        保存来源或机械参数变更会清理该设备的旧诊断缓存，请在数据查看页重新诊断批次。
+      </el-alert>
+      <template v-if="selectedProfile">
+        <el-form-item label="来源说明"><el-text>{{ selectedProfile.description }}</el-text></el-form-item>
+        <el-form-item label="来源采样率"><el-text>{{ selectedProfile.sampling.sample_rate_hz ?? '未提供' }} Hz；实际分析使用波形记录采样率</el-text></el-form-item>
+        <el-form-item label="来源机械参数"><el-button @click="$emit('load-profile')">加载机械参数到表单</el-button></el-form-item>
+        <el-text type="info" size="small">加载会替换各通道的机械参数覆盖；未知几何保持为空，采集采样率不变。</el-text>
+        <el-collapse style="margin: 12px 0">
+          <el-collapse-item title="查看 YAML 合并后的配置字段" name="profile-fields">
+            <pre class="profile-fields">{{ JSON.stringify({ source_files: selectedProfile.source_files, sampling: selectedProfile.sampling, mechanics: selectedProfile.mechanics, analysis: selectedProfile.analysis, calibration: selectedProfile.calibration }, null, 2) }}</pre>
+          </el-collapse-item>
+        </el-collapse>
+      </template>
+
       <el-tabs v-model="activeChannel">
         <el-tab-pane
           v-for="i in form.channel_count"
@@ -155,14 +178,18 @@ defineProps({
   form: { type: Object, required: true },
   channelNames: { type: Object, default: () => ({}) },
   savingMechanical: { type: Boolean, default: false },
+  diagnosisProfiles: { type: Array, default: () => [] },
+  selectedProfile: { type: Object, default: null },
+  savedProfileLabel: { type: String, default: '共用 YAML + 设备手工参数' },
 })
 
 const activeChannel = defineModel('activeChannel', { type: String, default: '1' })
 
-defineEmits(['save', 'reset', 'sync'])
+defineEmits(['save', 'reset', 'sync', 'load-profile', 'profile-change'])
 </script>
 
 <style scoped>
+.profile-fields { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow-y: auto; }
 /* 卡片头部使用全局 .card-header 工具类 */
 .settings-card {
   margin-top: 20px;

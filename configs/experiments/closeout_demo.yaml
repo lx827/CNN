@@ -1,0 +1,29 @@
+extends: defaults.yaml
+threshold_quantile_count: 41
+validation_false_positive_penalty: 0.1
+output: server/models/o9_cqu/traditional_calibration.json
+demo_full_record: true
+neural_reference_channel: 3
+bundle: data/cqu_closeout_demo
+calibration_profile_template: cqu_ch{channel}
+demo_batch_index: 101
+channel_name_template: 测点6-{channel}
+verify:
+  channels:
+  - 0
+  - 1
+  - 2
+  - 3
+  - 4
+  expected_rule_count: 3
+  expected_object_ids:
+  - ch4/gear
+  - ch1/gear
+  - ch3/gear
+replay:
+  directory: D:/大创/CQU数据/正常-200-1
+  reconnect_seconds: 1
+  idle_timeout_seconds: 0.1
+  stream_timeout_min_seconds: 0.001
+  stream_timeout_max_seconds: 0.005
+  receive_bytes: 65536

@@ -1,0 +1,16 @@
+extends: defaults.yaml
+bundle: data/cqu_closeout_full_demo
+output: server/tests/output/diagnosis_wiring
+channels:
+- 3
+bearing_options: {}
+denoise_bearing_method: envelope
+denoise_gear_method: advanced
+calibration_profiles: true
+sections:
+- methods
+- denoise
+labels: []
+methods: []
+calibration_profile_template: cqu_ch{channel}
+denoise_methods: []

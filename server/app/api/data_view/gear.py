@@ -28,7 +28,6 @@ async def _run(
     waveform = _load_channel_waveform(
         db, device_id, batch_index, channel, detail="通道数据不存在"
     )
-    record = waveform.records[0]
     device = db.query(Device).filter(Device.device_id == device_id).first()
     try:
         key = DiagnosisKey(device_id, batch_index, channel, denoise)
@@ -44,7 +43,7 @@ async def _run(
             diagnosis_key=key,
         )
         rate = waveform.sample_rate
-        signal = waveform.signals[f"ch{channel}"][: int(rate * 5)]
+        signal = waveform.signals[f"ch{channel}"][: int(rate * min(engine.profile["sampling"]["window_seconds"], 5.0))]
         if mode == "gear":
             result = await asyncio.to_thread(
                 engine.analyze_gear, signal, rate, rot_freq_hz

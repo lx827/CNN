@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from math import isfinite
 from typing import Optional
 
+import numpy as np
 from numpy.typing import NDArray
 
 from app.algorithms.bearing.analysis import EnvelopeAnalysis, analyze_envelope_spectrum
@@ -14,7 +15,7 @@ from app.algorithms.bearing.envelope import (
     EnvelopeRepresentation,
     compute_envelope,
 )
-from app.algorithms.bearing.evaluation import EnvelopeEvaluation, evaluate_envelope
+from app.algorithms.bearing.evaluation import EnvelopeEvaluation, EnvelopeThresholds, evaluate_envelope
 from app.algorithms.mechanics import BearingGeometry
 
 
@@ -37,7 +38,9 @@ class BearingEnvelopePipeline:
         self,
         geometry: Optional[BearingGeometry] = None,
         parameters: Optional[EnvelopeParameters] = None,
+        thresholds: EnvelopeThresholds = EnvelopeThresholds(),
     ) -> None:
+        self.thresholds = thresholds
         self.geometry = geometry
         self.parameters = parameters or EnvelopeParameters()
 
@@ -80,7 +83,7 @@ class BearingEnvelopePipeline:
 
     def evaluate(self, analysis: BearingEnvelopeAnalysis) -> EnvelopeEvaluation:
         """直接评估已有指标，不重新执行滤波或 FFT。"""
-        return evaluate_envelope(analysis.envelope_analysis)
+        return evaluate_envelope(analysis.envelope_analysis, self.thresholds)
 
     def run(
         self,

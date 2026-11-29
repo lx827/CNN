@@ -11,6 +11,7 @@ from app.services.diagnosis.adapters import combine_method_results, unavailable_
 from app.services.diagnosis.assessment import assess_evidence
 from app.services.diagnosis.calibration import record_calibration_evidence
 from app.services.diagnosis.domain import DiagnosisKey, Evidence
+from app.services.diagnosis.configuration import resolve_configuration, configuration_evidence, parameters_for_channel
 from app.services.diagnosis.gear.planetary import gear_config_for_channel
 from app.services.nn_predictor import predict as predict_neural
 
@@ -44,16 +45,18 @@ def analyze_device(
         sample_rate,
         summary_channel=f"ch{reference}" if reference else None,
     )
+    raw_gear = getattr(device, "gear_teeth", None) or {}
+    source_profile = raw_bearing.get("diagnosis_profile") or raw_gear.get("diagnosis_profile")
+    record_parameters = raw_gear
+    if source_profile:
+        _, _, record_parameters = resolve_configuration(source_profile)
     for channel_key, signal in sorted(
         channels_data.items(), key=lambda item: channel_number(item[0])
     ):
         channel = channel_number(channel_key)
-        bearing = (
-            raw_bearing.get(str(channel), {})
-            if not any(key in raw_bearing for key in ("n", "d", "D"))
-            else raw_bearing
-        )
-        gear = gear_config_for_channel(getattr(device, "gear_teeth", None), channel)
+        bearing = parameters_for_channel(raw_bearing, channel)
+        gear = gear_config_for_channel(raw_gear, channel)
+        profile, bearing, gear = resolve_configuration(None, bearing, gear, channel)
         # 传入转频以设备配置的参考轴为准，各测点显式给出相对轴速。
         ratio = bearing.get(
             "reference_speed_ratio", gear.get("reference_speed_ratio", 1.0)
@@ -66,6 +69,7 @@ def analyze_device(
                 gear_teeth=gear,
                 denoise_method=denoise,
                 diagnosis_key=key,
+                dataset_profile=profile,
             )
             result = engine.analyze_research_ensemble(
                 signal, sample_rate, rot_freq=channel_rot_freq, profile="runtime"
@@ -99,7 +103,7 @@ def analyze_device(
                 replace(Evidence.from_dict(value), object_id=scoped_id)
                 for value in evaluation["evidence"]
             )
-    record_rules = record_calibration_evidence(channels, getattr(device, "gear_teeth", None), device_id, batch_index, denoise)
+    record_rules = record_calibration_evidence(channels, record_parameters, device_id, batch_index, denoise)
     if record_rules is not None:
         combined = {name: evidence for name, evidence in combined.items() if not name.endswith("/gear")}
         for evidence in record_rules[0]:
@@ -111,6 +115,7 @@ def analyze_device(
     return {
         **assessment,
         "channels": channels,
+        "configuration": configuration_evidence(profile, sample_rate_hz=sample_rate) if channels else None,
         "neural_prediction": neural,
         "rot_freq": rot_freq,
         "record_calibration": record_rules[1] if record_rules is not None else None,

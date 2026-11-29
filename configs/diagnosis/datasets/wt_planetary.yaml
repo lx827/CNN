@@ -1,0 +1,49 @@
+id: wt_planetary
+dataset_id: wt_planetary
+label: WT 行星齿轮箱
+description: 48 kHz 行星箱；太阳轮参考转频；编码器标定和健康基线须另行提供。
+extends: ../common.yaml
+sampling:
+  sample_rate_hz: 48000
+  units: null
+mechanics:
+  gear:
+    gear_type: planetary
+    sun: 28
+    ring: 100
+    planet: 36
+    planet_count: 4
+    reference_axis: sun
+    fixed_member: ring
+  geometry_source: Liu/Cui/Cheng 2024 Measurement Science and Technology 35 012002
+    §6.2 Table 3
+  prerequisites:
+  - fr 明确为太阳轮转频；标称 20–55 Hz 不是行星架转频。
+  - 编码器每转脉冲数、测量标定与振动物理单位未知。
+  - 行星阈值评估需显式可比且经过验证的健康参考。
+  channels:
+    '1':
+      bearing_params: null
+      gear_teeth:
+        gear_type: planetary
+        sun: 28
+        ring: 100
+        planet: 36
+        planet_count: 4
+        reference_axis: sun
+        fixed_member: ring
+      reference_speed_ratio: null
+    '2':
+      bearing_params: null
+      gear_teeth:
+        gear_type: planetary
+        sun: 28
+        ring: 100
+        planet: 36
+        planet_count: 4
+        reference_axis: sun
+        fixed_member: ring
+      reference_speed_ratio: null
+analysis:
+  objects:
+  - gear

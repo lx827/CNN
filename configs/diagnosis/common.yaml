@@ -1,0 +1,252 @@
+schema_version: 1
+sampling:
+  sample_rate_hz: null
+  window_seconds: 5.0
+  max_display_frequency_hz: 1000.0
+  units: null
+  preprocess: true
+mechanics:
+  bearing_geometry: null
+  gear: null
+  channels: {}
+  reference_speed_ratio: null
+analysis:
+  bearing_method: envelope
+  gear_method: standard
+  denoise_method: none
+  bearing_options:
+    envelope:
+      band_center_hz: null
+      band_width_hz: null
+      envelope_low_pass_hz: 2000.0
+      filter_order: 4
+    filter_bank_sk:
+      max_level: 4
+      min_frequency_hz: 100.0
+      filter_order: 4
+      selection_threshold: 0.5
+      envelope_low_pass_hz: 2000.0
+    spectral_kurtosis:
+      max_level: 4
+      min_frequency_hz: 100.0
+      filter_order: 4
+      selection_threshold: 0.5
+      envelope_low_pass_hz: 2000.0
+    cpw:
+      comb_is_stable: false
+      comb_frequencies_hz: []
+    med:
+      filter_length: 64
+      max_iterations: 30
+      tolerance: 1.0e-06
+      ridge: 1.0e-08
+    mckd:
+      filter_length: 64
+      shift_order: 1
+      max_iterations: 30
+      tolerance: 1.0e-06
+      ridge: 1.0e-08
+    teager:
+      band_center_hz: null
+      band_width_hz: null
+      envelope_low_pass_hz: 2000.0
+      filter_order: 4
+    sc_scoh:
+      segment_length: 512
+      overlap_ratio: 0.75
+      relative_tolerance: 0.03
+      coherence_threshold: 0.2
+      background_ratio_threshold: 3.0
+    wp:
+      wavelet: db8
+      level: 3
+      top_n: 1
+      f_low_pass: 2000.0
+      max_freq: 1000.0
+      target_freq: 0.0
+    dwt:
+      wavelet: db8
+      level: 5
+      top_n: 1
+      f_low_pass: 2000.0
+      max_freq: 1000.0
+    emd_envelope:
+      max_imfs: 8
+      max_sifts: 50
+      top_n: 1
+      f_low_pass: 2000.0
+      max_freq: 1000.0
+      use_rilling: false
+    ceemdan_envelope:
+      max_imfs: 8
+      ensemble_size: 30
+      noise_std: 0.2
+      top_n: 1
+      f_low_pass: 2000.0
+      max_freq: 1000.0
+      seed: 0
+    vmd_envelope:
+      K: 5
+      alpha: 2000
+      top_n: 1
+      f_low_pass: 2000.0
+      max_freq: 1000.0
+  order_parameters:
+    samples_per_revolution: 1024
+    max_order: 50.0
+    frame_parameters:
+      frame_duration_s: 1.0
+      overlap: 0.5
+      mad_threshold: 3.0
+      relative_mad_floor: 0.01
+      absolute_mad_floor_hz: 0.05
+      varying_speed_cv_threshold: 0.1
+    ridge_parameters:
+      target_frequency_resolution_hz: 0.5
+      maximum_window_duration_s: 0.5
+      overlap: 0.75
+      minimum_peak_to_background: 8.0
+      minimum_local_energy_fraction: 0.12
+      minimum_reliable_frame_fraction: 0.6
+      maximum_consecutive_boundary_frames: 2
+      maximum_boundary_frame_fraction: 0.2
+    search:
+      low_hz: 10.0
+      high_hz: 100.0
+  gear_options:
+    tsa_parameters:
+      samples_per_revolution: 1024
+      min_revolutions: 4
+      mesh_harmonics: 3
+      regular_sideband_order: 1
+      max_order: 50.0
+    car_parameters:
+      n_harmonics: 3
+      tolerance_s: 0.002
+    n_sidebands: 6
+    planetary_parameters:
+      samples_per_revolution: 1024
+      max_duration_s: 5.0
+      n_sidebands: 6
+      tsa_reference_axis: carrier
+      min_tsa_revolutions: 4
+      mesh_harmonics: 3
+      regular_sidebands: 1
+  denoise_options:
+    none: {}
+    wavelet:
+      wavelet: db8
+      level: null
+      threshold_mode: soft
+      threshold_scale: 1.0
+    vmd:
+      K: 5
+      alpha: 2000
+      corr_threshold: 0.3
+      kurt_threshold: 3.0
+    wavelet_vmd:
+      wavelet: db8
+      wavelet_level: null
+      wavelet_mode: soft
+      wavelet_threshold_scale: 0.5
+      vmd_K: 5
+      vmd_alpha: 2000
+      vmd_corr_threshold: 0.3
+      vmd_kurt_threshold: 3.0
+    wavelet_lms:
+      wavelet: db8
+      wavelet_level: null
+      wavelet_mode: soft
+      lms_filter_len: 32
+      lms_step_size: 0.01
+      lms_delay: 1
+    emd:
+      corr_threshold: 0.35
+      kurt_threshold: 3.5
+      max_imfs: 8
+      ensemble_size: 50
+      noise_std: 0.2
+      use_rilling: false
+      use_pchip: true
+      seed: 0
+    eemd:
+      corr_threshold: 0.35
+      kurt_threshold: 3.5
+      max_imfs: 8
+      ensemble_size: 50
+      noise_std: 0.2
+      use_rilling: false
+      use_pchip: true
+      seed: 0
+    ceemdan:
+      corr_threshold: 0.35
+      kurt_threshold: 3.5
+      max_imfs: 8
+      ensemble_size: 50
+      noise_std: 0.2
+      use_rilling: false
+      use_pchip: true
+      seed: 0
+    savgol:
+      window_length: 51
+      polyorder: 3
+      deriv: 0
+    wavelet_packet:
+      wavelet: db8
+      level: 3
+      energy_threshold_ratio: 0.05
+    ceemdan_wp:
+      ceemdan:
+        corr_threshold: 0.35
+        kurt_threshold: 3.5
+        max_imfs: 8
+        ensemble_size: 50
+        noise_std: 0.2
+        use_rilling: false
+        use_pchip: true
+        seed: 0
+      wavelet_packet:
+        wavelet: db8
+        level: 3
+        energy_threshold_ratio: 0.05
+  bearing_thresholds:
+    sideband_snr: 3.0
+    sideband_density: 0.3
+    sideband_asymmetry: 0.3
+    rotation_harmonic_ratio: 0.4
+    peak_snr: 20.0
+    kurtosis: 15.0
+    moderate_kurtosis: 5.0
+    moderate_peak_snr: 15.0
+    high_frequency_ratio: 0.65
+    peak_concentration: 0.6
+    crest_factor: 35.0
+    carrier_snr: 4.5
+    bpfi_sideband_count: 2
+    bpfi_carrier_snr: 4.3
+    bpfi_kurtosis: 5.0
+    dominant_ratio: 1.5
+    strong_carrier_snr: 15.0
+  gear_thresholds:
+    ser_warning: 1.5
+    ser_critical: 3.0
+    fm0_warning: 5.0
+    fm0_critical: 10.0
+    fm4_warning: 5.0
+    fm4_critical: 10.0
+    car_warning: 10.0
+    car_critical: 20.0
+    sideband_relative_amplitude: 0.05
+    sideband_count_warning: 2
+    sideband_count_critical: 4
+    order_concentration_warning: 0.5
+    order_concentration_critical: 0.7
+    order_kurtosis_warning: 5.0
+    order_kurtosis_critical: 8.0
+  objects:
+  - bearing
+  - gear
+calibration:
+  artifact: null
+  channel_profile_template: null
+  record_profile: null

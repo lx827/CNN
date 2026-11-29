@@ -197,6 +197,6 @@ PR #149 的回归沿实际入口验证 STFT 奇偶窗口与零重叠尾帧、跨
 
 ### 公开诊断方法接线审计
 
-仓库根运行 `uv run python scripts/audit_diagnosis_wiring.py`，从 `scripts/audit_diagnosis_wiring.json` 读取真实数据包、测点和业务窗口，逐一实际请求公开方法及各预处理的轴承/齿轮入口。使用独立内存 SQLite，齿轮持久化后立即读取缓存核对状态，不修改本地业务库。报告写入 `server/tests/output/diagnosis_wiring/`；`summary.json` 保留方法×标签、评估状态、结论、故障命题、适用性原因与缓存核对。可用 `--sections methods`、`--labels Health Gear_Broken` 和 `--methods envelope gear_advanced` 限定本次范围；HTTP 200 仅表示请求执行成功，不代表故障检出。
+仓库根运行 `uv run python scripts/audit_diagnosis_wiring.py`，从 `configs/experiments/wiring.yaml` 读取真实数据包、测点和业务窗口，逐一实际请求公开方法及各预处理的轴承/齿轮入口。使用独立内存 SQLite，齿轮持久化后立即读取缓存核对状态，不修改本地业务库。报告写入 `server/tests/output/diagnosis_wiring/`；`summary.json` 保留方法×标签、评估状态、结论、故障命题、适用性原因与缓存核对。可用 `--sections methods`、`--labels Health Gear_Broken` 和 `--methods envelope gear_advanced` 限定本次范围；HTTP 200 仅表示请求执行成功，不代表故障检出。
 
 仅复核归一化 LMS：`uv run python scripts/audit_diagnosis_wiring.py --sections denoise --denoise wavelet_lms --output server/tests/output/diagnosis_wiring_nlms`。`methods_matrix.csv` 与 `denoise_matrix.csv` 按公开方法×标签输出 HTTP 状态、评估状态、结论和适用条件，避免把接口成功算作故障检出。

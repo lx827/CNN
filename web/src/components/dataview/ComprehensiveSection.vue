@@ -97,6 +97,9 @@
 
         <el-text :type="fullAnalysisStatusView.tone">健康度：{{ fullAnalysisStatusView.scoreText }}</el-text>
         <DiagnosisCoverage :result="fullAnalysisData" />
+        <el-alert v-if="fullAnalysisData.configuration" type="info" :closable="false" style="margin: 12px 0"
+          :title="`本次诊断配置来源：${fullAnalysisData.configuration.profile || '共用 YAML + 设备手工参数'}`"
+          :description="`配置文件：${(fullAnalysisData.configuration.source_files || []).join(' → ')}`" />
         <!-- 时域特征 -->
         <el-card size="small" style="margin-bottom: 12px">
           <template #header>

@@ -11,6 +11,10 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "server"))
+from experiment_config import load_experiment, physical_config, resolution, limited, require_cqu, source_profile, source_entries
+from app.algorithms.gear.fixed_axis.cepstrum import CARParameters
+from app.algorithms.gear.fixed_axis.evaluation import FixedAxisThresholds
+from app.algorithms.gear.planetary.types import PlanetaryParameters
 from app.algorithms.gear.fixed_axis.metrics import compute_na4, compute_nb4, residual_envelope
 from app.algorithms.gear.fixed_axis.types import TSAParameters, TrendHistory, ZoomParameters
 from app.algorithms.gear.fixed_axis.zoom import compute_zoom_spectrum
@@ -62,7 +66,7 @@ def prediction(rule, metrics):
 
 
 def fixed(signal, fs, hz, teeth, method, cfg):
-    pipeline = FixedAxisGearPipeline(FixedAxisGearGeometry(input_teeth=teeth), TSAParameters(**cfg["tsa_parameters"]))
+    pipeline = FixedAxisGearPipeline(FixedAxisGearGeometry(input_teeth=teeth), TSAParameters(**cfg["tsa_parameters"]), CARParameters(**cfg["car_parameters"]), cfg["n_sidebands"], FixedAxisThresholds(**cfg["_resolved_profile"]["analysis"]["gear_thresholds"]))
     result = pipeline.run(signal, fs, ScalarSpeed(hz, "recorded_motor_rpm_and_declared_shaft_ratio"), include_tsa=method == "advanced")
     analysis = result.analysis
     metrics = result.evaluation.indicators
@@ -85,7 +89,7 @@ def cqu(manifest_path, cfg, base, output):
     ordered = sorted(records.values(), key=lambda e: (e["split"] != "train", e["label"] != "Health", e["record_id"]))
     histories = {}
     rows = []
-    for index, entry in enumerate(ordered, 1):
+    for index, entry in enumerate(limited(ordered, cfg), 1):
         folder = Path(entry["original_path"]).parent
         for channel, physical in base["channels"].items():
             signal = (np.fromfile(folder/f"{folder.name}#6-{channel}.tim", dtype="<i4", count=int(base["sample_rate_hz"]*base["window_seconds"])) >> 8).astype(float)
@@ -95,7 +99,7 @@ def cqu(manifest_path, cfg, base, output):
                 history_source = None
                 if analysis.tsa is not None:
                     tsa = analysis.tsa
-                    key = (channel, round(entry["motor_rpm"]/100), tsa.synchronous.revolutions)
+                    key = (channel, round(entry["motor_rpm"]/cfg["history_rpm_group_width"]), tsa.synchronous.revolutions)
                     if entry["split"] == "train" and entry["label"] == "Health":
                         history = TrendHistory(tsa.synchronous.angle_domain.samples_per_revolution, tsa.mesh_order,
                             len(tsa.mesh_orders), tsa.regular_sideband_order, tsa.synchronous.revolutions,
@@ -106,7 +110,7 @@ def cqu(manifest_path, cfg, base, output):
                         for name, metric in (("na4", compute_na4(tsa, history)), ("nb4", compute_nb4(tsa, history))):
                             metrics[name] = {**asdict(metric), "evaluable": metric.status == "evaluated", "warning": None, "critical": None}
                 rows.append({"record_id": entry["record_id"], "split": entry["split"], "channel": channel,
-                    "label": entry["label"], "method": method, "motor_rpm": entry["motor_rpm"], "reference_hz": hz,
+                    "configuration": resolution(cfg), "label": entry["label"], "method": method, "motor_rpm": entry["motor_rpm"], "reference_hz": hz,
                     "duration_seconds": len(signal)/base["sample_rate_hz"], "metrics": metrics,
                     "history_source": history_source, "history_condition": "same nominal 100rpm condition/channel/exact TSA revolution count; slight recorded rpm differences remain",
                     "tsa_status": analysis.tsa_status, "tsa_reason": analysis.tsa_reason,
@@ -114,12 +118,14 @@ def cqu(manifest_path, cfg, base, output):
         if index % 20 == 0:
             print(f"CQU {index}/{len(ordered)} records", flush=True)
     write_json(output/"cqu_rows.json", rows)
+    if cfg["limit_records"] is not None:
+        return
     profiles, summaries, metric_rules = {}, {}, {}
     for channel in base["channels"]:
         profiles[f"cqu_ch{channel}"] = {"gear": {"methods": {}}}
         for method in cfg["methods"]:
             selected = [r for r in rows if r["channel"] == channel and r["method"] == method]
-            calibration = [{**r, "gear": {k: v for k,v in r["metrics"].items() if k not in ("na4", "nb4")}} for r in selected if r["split"] != "test"]
+            calibration = [{**r, "gear": {k: v for k,v in r["metrics"].items() if k not in cfg["excluded_calibration_metrics"]}} for r in selected if r["split"] != "test"]
             rule = select_rule(calibration, "gear", {**cfg, "methods": {"gear": method}})
             profiles[f"cqu_ch{channel}"]["gear"]["methods"][method] = rule
             scores = []
@@ -158,12 +164,15 @@ def cqu(manifest_path, cfg, base, output):
 
 def public(cfg, data_root, output):
     entries = [e for e in read_json(ROOT/cfg["public_manifest"])["samples"] if e["dataset_id"] in ("hust_gearbox", "wt_planetary")]
+    entries = source_entries(cfg, entries)
     rows, healthy = [], {}
-    geometry = PlanetaryGearGeometry(28,100,36,4,"sun")
-    planetary = PlanetaryGearPipeline(geometry)
+    profile = source_profile(cfg, "wt_planetary")
+    gear = profile["mechanics"]["gear"]
+    geometry = PlanetaryGearGeometry(gear["sun"], gear["ring"], gear["planet"], gear["planet_count"], gear["reference_axis"], gear["fixed_member"])
+    planetary = PlanetaryGearPipeline(geometry, PlanetaryParameters(**profile["analysis"]["gear_options"]["planetary_parameters"]))
     # N1训练窗口只产生健康界限，不读取N2与故障来改阈值。
     for entry in entries:
-        if entry["dataset_id"] != "wt_planetary" or entry["label"] != "healthy" or entry["installation_batch"] != 1:
+        if entry["dataset_id"] != "wt_planetary" or entry["label"] != "healthy" or entry["installation_batch"] != cfg["public_baseline_installation_batch"]:
             continue
         hz = entry["speed"]["nominal_hz"]
         for start in cfg["public_baseline_windows_seconds"]:
@@ -172,12 +181,14 @@ def public(cfg, data_root, output):
                 analysis = planetary.analyze(signal,record.sample_rate_hz,ScalarSpeed(hz,"conditional_nominal_sun_speed"))
                 for metric, value in collect_planetary_metrics(analysis).items():
                     healthy.setdefault((hz,channel,metric),[]).append(value)
-    for entry in entries:
+    for entry in limited(entries, cfg):
+        profile = source_profile(cfg, entry["dataset_id"])
+        source_cfg = {**cfg, **profile["analysis"]["gear_options"], "_resolved_profile": profile}
         hz = entry["speed"]["nominal_hz"]
         try:
             record = load_record(entry, data_root)
         except ValueError as error:
-            methods = cfg["methods"] if entry["dataset_id"] == "hust_gearbox" else cfg["planetary_methods"]+["sidebands","metrics"]
+            methods = cfg["methods"] if entry["dataset_id"] == "hust_gearbox" else cfg["planetary_methods"]+cfg["planetary_auxiliary_methods"]
             for channel in entry["channels"]["vibration"]:
                 for method in methods:
                     rows.append({"record_id":entry["sample_id"],"dataset_id":entry["dataset_id"],"label":entry["label"],
@@ -189,11 +200,11 @@ def public(cfg, data_root, output):
             continue
         for channel, signal in record.vibration.items():
             identity = {"record_id": entry["sample_id"], "dataset_id": entry["dataset_id"], "label": entry["label"],
-                "channel":channel, "nominal_hz":hz, "duration_seconds":len(signal)/record.sample_rate_hz,
+                "channel":channel, "nominal_hz":hz, "duration_seconds":len(signal)/record.sample_rate_hz, "configuration": resolution(cfg, profile),
                 "positive":entry["label"] != "healthy", "installation_batch": entry.get("installation_batch")}
             if entry["dataset_id"] == "hust_gearbox":
                 for method in cfg["methods"]:
-                    analysis, metrics = fixed(signal,record.sample_rate_hz,hz,18,method,cfg)
+                    analysis, metrics = fixed(signal,record.sample_rate_hz,hz,profile["mechanics"]["gear"]["input"],method,source_cfg)
                     flags = [m["warning"] for m in metrics.values() if m.get("warning") is not None]
                     rows.append({**identity,"method":method,"metrics":metrics,"prediction":any(flags) if flags else None,
                         "scope":"conditional nominal Hz assumed 18-tooth shaft; not established mechanical speed; engineering default thresholds uncalibrated here",
@@ -201,7 +212,7 @@ def public(cfg, data_root, output):
             else:
                 analysis = planetary.analyze(signal,record.sample_rate_hz,ScalarSpeed(hz,"conditional_nominal_sun_speed"))
                 metrics = collect_planetary_metrics(analysis)
-                for method in cfg["planetary_methods"]+["sidebands","metrics"]:
+                for method in cfg["planetary_methods"]+cfg["planetary_auxiliary_methods"]:
                     chosen = {k:v for k,v in metrics.items() if k.startswith(method+".")}
                     decisions, thresholds = [], {}
                     for key, value in chosen.items():
@@ -210,7 +221,7 @@ def public(cfg, data_root, output):
                             continue
                         reference = np.asarray(baseline)
                         median = float(np.median(reference))
-                        margin = max(cfg["public_mad_multiplier"]*1.4826*float(np.median(np.abs(reference-median))), abs(median)*cfg["public_health_margin_fraction"],cfg["public_minimum_margin"])
+                        margin = max(cfg["public_mad_multiplier"]*cfg["public_mad_normal_scale"]*float(np.median(np.abs(reference-median))), abs(median)*cfg["public_health_margin_fraction"],cfg["public_minimum_margin"])
                         warning = float(np.max(reference))+margin
                         thresholds[key] = warning
                         decisions.append(value > warning)
@@ -227,7 +238,7 @@ def public(cfg, data_root, output):
     summary = {}
     for dataset in ("hust_gearbox","wt_planetary"):
         for method in sorted({r["method"] for r in rows if r["dataset_id"]==dataset}):
-            selected = [r for r in rows if r["dataset_id"]==dataset and r["method"]==method and not (dataset=="wt_planetary" and r["installation_batch"]==1 and r["label"]=="healthy")]
+            selected = [r for r in rows if r["dataset_id"]==dataset and r["method"]==method and not (dataset=="wt_planetary" and r["installation_batch"]==cfg["public_baseline_installation_batch"] and r["label"]=="healthy")]
             by_record = defaultdict(list)
             for row in selected:
                 by_record[row["record_id"]].append(row)
@@ -250,24 +261,34 @@ def public(cfg, data_root, output):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest",type=Path)
-    parser.add_argument("--config",type=Path,default=ROOT/"scripts/cqu_gear_methods.json")
-    parser.add_argument("--data-root",type=Path,default=ROOT/"data")
+    parser.add_argument("--config",type=Path,default=ROOT/"configs/experiments/gear_methods.yaml")
+    parser.add_argument("--data-root",type=Path)
     parser.add_argument("--section",choices=("all","cqu","public"),default="all")
     parser.add_argument("--public-only",action="store_true",help="仅运行公开齿轮原件，不读取CQU指标或重选规则")
     parser.add_argument("--public-manifest",type=Path,help="公开原件清单，路径相对--data-root")
     parser.add_argument("--output",type=Path,help="独立输出目录，默认使用配置")
+    parser.add_argument("--dataset-profile")
+    parser.add_argument("--limit", type=int)
+    parser.add_argument("--methods", nargs="+")
     args=parser.parse_args()
-    cfg=read_json(args.config)
+    cfg=load_experiment(args.config, args.dataset_profile)
+    cfg.update(cfg["_resolved_profile"]["analysis"]["gear_options"])
+    if args.limit is not None:
+        cfg["limit_records"] = args.limit
+    if args.methods:
+        cfg["methods"] = args.methods
     if args.public_manifest is not None:
         cfg["public_manifest"] = str(args.public_manifest.resolve())
     section = "public" if args.public_only else args.section
-    if section in ("all","cqu") and args.manifest is None:
-        parser.error("运行CQU需要--manifest；公开数据可使用--public-only")
+    manifest = args.manifest or ROOT/cfg["manifest"]
     output=args.output if args.output is not None else ROOT/cfg["output_directory"]
+    output.mkdir(parents=True, exist_ok=True)
+    write_json(output/"resolved_configuration.json", resolution(cfg))
     if section in ("all","cqu"):
-        cqu(args.manifest,cfg,read_json(ROOT/cfg["base_config"]),output)
+        require_cqu(cfg)
+        cqu(manifest,cfg,physical_config(cfg),output)
     if section in ("all","public"):
-        public(cfg,args.data_root,output)
+        public(cfg,args.data_root or ROOT/cfg["data_root"],output)
 
 
 if __name__ == "__main__":

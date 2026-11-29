@@ -13,6 +13,7 @@ from app.algorithms.gear.fixed_axis.cepstrum import (
 )
 from app.algorithms.gear.fixed_axis.evaluation import (
     FixedAxisEvaluation,
+    FixedAxisThresholds,
     evaluate_fixed_axis,
 )
 from app.algorithms.gear.fixed_axis.metrics import (
@@ -61,7 +62,9 @@ class FixedAxisGearPipeline:
         tsa_parameters: TSAParameters = TSAParameters(),
         car_parameters: CARParameters = CARParameters(),
         n_sidebands: int = 6,
+        thresholds: FixedAxisThresholds = FixedAxisThresholds(),
     ) -> None:
+        self.thresholds = thresholds
         self.geometry = geometry
         self.tsa_parameters = tsa_parameters
         self.car_parameters = car_parameters
@@ -243,7 +246,7 @@ class FixedAxisGearPipeline:
 
     def evaluate(self, analysis: FixedAxisAnalysis) -> FixedAxisEvaluation:
         """直接重评已有原始指标，不重新计算 FFT/TSA。"""
-        return evaluate_fixed_axis(analysis)
+        return evaluate_fixed_axis(analysis, self.thresholds)
 
     def run(
         self,

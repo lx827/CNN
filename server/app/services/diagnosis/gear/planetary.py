@@ -38,13 +38,10 @@ def is_planetary_config(values: Mapping | None) -> bool:
 
 
 def gear_config_for_channel(values: Mapping | None, channel: int) -> dict:
-    """设备级参数完整传递；通道级只选择当前通道，不借用第一通道几何。"""
-    if not isinstance(values, Mapping):
-        return {}
-    if any(key in values for key in ("input", "output")) or is_planetary_config(values):
-        return dict(values)
-    selected = values.get(str(channel), {})
-    return dict(selected) if isinstance(selected, Mapping) else {}
+    """选择当前通道完整配置，继承设备来源且允许通道覆盖。"""
+    from ..configuration import parameters_for_channel
+
+    return parameters_for_channel(values, channel)
 
 
 def planetary_geometry_from_config(

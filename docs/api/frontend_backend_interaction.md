@@ -151,6 +151,8 @@ Research EnsembleResultPanels 展示对象 Evidence/依赖组/支持量/冲突/�
 
 ## 7. 系统设置 (Settings)
 
+设置页通过 `api/devices.js::getDiagnosisProfiles()` 请求 `GET /api/devices/diagnosis-profiles`，显示共用/来源配置选择与合并参数预览。`onSaveMechanical()` 将选择保存至 `bearing_params.diagnosis_profile` 并保留通道元数据。选择不会修改采集采样率；用户选择来源或点击“加载机械参数到表单”时替换通道机械覆盖，未证实字段保持空值。切换设备会重建完整表单，切换来源会重建目标来源的几何、速度比并移除旧来源校准标识；保存时仅写入与来源不同的明确覆盖，后续 YAML 调整可继续生效。来源或参数变化后后端清理旧诊断缓存，页面提示重新诊断。数据查看的综合诊断区域显示本次结果的 `configuration` 来源。
+
 | 前端调用点 | API 函数 | HTTP 方法 + URL | 后端处理函数 | 说明 |
 |-----------|---------|----------------|-------------|------|
 | `Settings.vue::loadDevices()` | `api/devices.js::getDevices()` | `GET /api/devices/` | `devices/core.py::get_devices` | 加载设备列表 |

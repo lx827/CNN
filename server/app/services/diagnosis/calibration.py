@@ -9,13 +9,13 @@ import numpy as np
 from app.core.config import DIAGNOSIS_CALIBRATION_PATH
 
 
-@lru_cache(maxsize=1)
-def calibration_document():
-    return json.loads(Path(DIAGNOSIS_CALIBRATION_PATH).read_text(encoding="utf-8"))
+@lru_cache(maxsize=None)
+def calibration_document(artifact=None):
+    return json.loads(Path(artifact or DIAGNOSIS_CALIBRATION_PATH).read_text(encoding="utf-8"))
 
 
-def profiles():
-    return calibration_document()["profiles"]
+def profiles(parameters=None):
+    return calibration_document((parameters or {}).get("calibration_artifact"))["profiles"]
 
 
 def calibration_rule(parameters, object_id, method, denoise_method="none", method_variant=None):
@@ -23,7 +23,7 @@ def calibration_rule(parameters, object_id, method, denoise_method="none", metho
     profile_name = (parameters or {}).get("calibration_profile")
     if profile_name is None:
         return None
-    configured = profiles()[profile_name][object_id]
+    configured = profiles(parameters)[profile_name][object_id]
     rule = configured.get("methods", {}).get(method_variant or method) if "methods" in configured else configured
     if rule is None or rule["method"] != method:
         return None
@@ -37,7 +37,7 @@ def calibrated_default_method(parameters, object_id):
     profile_name = (parameters or {}).get("calibration_profile")
     if profile_name is None:
         return None
-    configured = profiles()[profile_name][object_id]
+    configured = profiles(parameters)[profile_name][object_id]
     return configured["default_method"] if "methods" in configured else configured["method"]
 
 
@@ -63,7 +63,7 @@ def evaluate_rule(indicators, rule):
     }
 
 
-def apply_calibration(raw, parameters, object_id, denoise_method="none", *, window_seconds=None, sample_rate_hz=None):
+def apply_calibration(raw, parameters, object_id, denoise_method="none", *, window_seconds=None, sample_rate_hz=None, method_options=None):
     """原始指标保留在calibration中，实际判断只应用本方法冻结规则。"""
     method = raw["method"]
     variant = f"mckd_{raw["target_fault"]}" if method == "mckd" and raw.get("target_fault") else None
@@ -73,6 +73,9 @@ def apply_calibration(raw, parameters, object_id, denoise_method="none", *, wind
     if ((window_seconds is not None and "window_seconds" in rule and window_seconds != rule["window_seconds"])
         or (sample_rate_hz is not None and "sample_rate_hz" in rule and sample_rate_hz != rule["sample_rate_hz"])):
         raw["calibration_not_applied"] = {"reason": "sampling_or_window_scope_mismatch", "profile": parameters["calibration_profile"]}
+        return raw
+    if method_options is not None and any(method_options.get(key) != value for key, value in rule.get("bearing_options", {}).items()):
+        raw["calibration_not_applied"] = {"reason": "method_options_scope_mismatch", "profile": parameters["calibration_profile"]}
         return raw
     original = raw["evaluation"]["indicators"]
     rules = [rule, *rule.get("additional_rules", [])]
@@ -126,7 +129,7 @@ def record_calibration_evidence(channels, parameters, device_id, batch_index, de
     profile_name = (parameters or {}).get("record_calibration_profile")
     if profile_name is None or denoise != "none":
         return None
-    configured = calibration_document()["record_profiles"][profile_name]
+    configured = calibration_document(parameters.get("calibration_artifact"))["record_profiles"][profile_name]
     evidence, decisions = [], []
     for index, rule in enumerate(configured["rules"]):
         channel = int(rule["channel"])
@@ -144,6 +147,8 @@ def record_calibration_evidence(channels, parameters, device_id, batch_index, de
             reason = "record_rule_required_channel_missing"
         elif result is None:
             reason = "record_rule_required_method_unavailable"
+        elif parameters.get("diagnosis_profile") and result.get("configuration", {}).get("profile") != parameters["diagnosis_profile"]:
+            reason = "record_rule_dataset_profile_mismatch"
         else:
             source = result["evaluations"][0]["evidence"][0]
             indicators = (

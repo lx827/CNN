@@ -3,7 +3,7 @@ import argparse
 import json
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+from experiment_config import ROOT, load_experiment, resolution, require_cqu
 
 
 def read(path):
@@ -12,20 +12,32 @@ def read(path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base", type=Path, default=ROOT / "server/models/o9_cqu/traditional_calibration.json")
+    parser.add_argument("--base", type=Path, default=None)
     parser.add_argument("--bearing", type=Path)
-    parser.add_argument("--gear", type=Path, default=ROOT / "server/tests/output/cqu_gear_methods/cqu_profiles.json")
-    parser.add_argument("--record", type=Path, default=ROOT / "server/tests/output/cqu_gear_methods/cqu_record_profile.json")
+    parser.add_argument("--gear", type=Path, default=None)
+    parser.add_argument("--record", type=Path, default=None)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--config", type=Path, default=ROOT / "configs/experiments/closeout_demo.yaml")
+    parser.add_argument("--dataset-profile")
     args = parser.parse_args()
+    cfg = load_experiment(args.config, args.dataset_profile)
+    require_cqu(cfg)
+    inputs = cfg["calibration_inputs"]
+    args.base = args.base or ROOT / inputs["base"]
+    args.gear = args.gear or ROOT / inputs["gear"]
+    args.record = args.record or ROOT / inputs["record"]
+    args.bearing = args.bearing or (ROOT / inputs["bearing"] if inputs["bearing"] is not None else None)
+    source = cfg["_resolved_profile"]
+    template = source["calibration"]["channel_profile_template"]
+    record_name = source["calibration"]["record_profile"]
     result = read(args.base)
     gear = read(args.gear)
     record = read(args.record)
     bearing = read(args.bearing) if args.bearing else None
     for name, profile in result["profiles"].items():
         profile["gear"] = gear["profiles"][name]["gear"]
-        channel = name.removeprefix("cqu_ch")
-        profile["gear"]["default_method"] = record["record_profiles"]["cqu_gear"]["channel_methods"][channel]
+        channel = next(channel for channel in source["mechanics"]["channels"] if template.format(channel=channel) == name)
+        profile["gear"]["default_method"] = record["record_profiles"][record_name]["channel_methods"][channel]
         if bearing is not None:
             profile["bearing"] = bearing["profiles"][name]["bearing"]
     for profile in result["profiles"].values():
@@ -33,11 +45,12 @@ def main():
             configured = profile[object_id]
             rules = configured["methods"].values() if "methods" in configured else [configured]
             for rule in rules:
-                rule["preprocess"] = False
-                rule["window_seconds"] = 5.0
-                rule["sample_rate_hz"] = 10000
-                rule["denoise_method"] = "none"
+                rule["preprocess"] = source["sampling"]["preprocess"]
+                rule["window_seconds"] = source["sampling"]["window_seconds"]
+                rule["sample_rate_hz"] = source["sampling"]["sample_rate_hz"]
+                rule["denoise_method"] = source["analysis"]["denoise_method"]
     result["record_profiles"] = record["record_profiles"]
+    result["configuration"] = resolution(cfg)
     result["scope"] = "CQU本台设备10kHz首5秒原始计数；同方法/无去噪精确绑定；其他数据不套本规则。"
     result["selection"] = "阈值仅由编号1拟合，方法/方向/固定OR仅由编号2选择。"
     result["test_exposure"] = "编号3此前已读；本轮追加方法与规则结果为研发估计，非全新盲测。"
