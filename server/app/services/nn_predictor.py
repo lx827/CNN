@@ -1,79 +1,161 @@
-"""
-神经网络故障预测接口（预留模块）
-
-用途：
-  当你训练好深度学习模型（PyTorch / TensorFlow / ONNX）后，
-  把模型文件放到指定路径，修改 .env 中 NN_ENABLED=true，
-  本模块就会自动加载模型并替代默认的简化分析算法。
-
-当前状态：
-  默认返回 None，云端会自动回退到 analyzer.py 中的简化规则算法。
-  这样你可以先让系统完整跑起来，后续再无缝接入真实模型。
-
-接入步骤：
-  1. 训练模型（输入：振动信号时域数组，输出：故障类型概率向量）
-  2. 导出为 ONNX / TorchScript / SavedModel 格式
-  3. 放到 server/models/ 目录下
-  4. 修改 server/.env：NN_ENABLED=true，NN_MODEL_PATH=./models/your_model.onnx
-  5. 在 predict() 函数中补充模型加载和推理代码
-"""
-
-import logging
+"""O9 CPU 推理：单会话延迟加载，单核串行执行，逐窗余弦分数聚合。"""
+from contextlib import contextmanager
+from functools import lru_cache
+import json
+from math import gcd
 import os
+from pathlib import Path
+import sys
+from threading import Lock
+
 import numpy as np
-from typing import Dict, Optional
-from app.core.config import NN_ENABLED, NN_MODEL_PATH
+from scipy.signal import resample_poly
 
-logger = logging.getLogger(__name__)
-
-# 全局模型句柄（延迟加载，第一次调用时才初始化）
-_model = None
+from app.core import config
 
 
-def _load_model():
-    """加载神经网络模型"""
-    global _model
-    if _model is not None:
-        return _model
-    if not os.path.exists(NN_MODEL_PATH):
-        logger.warning(f"[NN] 模型文件不存在: {NN_MODEL_PATH}，跳过加载")
-        return None
-    logger.warning("[NN] 模型路径存在但未配置加载代码，请修改 nn_predictor.py")
-    return None
+if sys.platform == 'win32':
+    import ctypes
+    from ctypes import wintypes
+
+    _kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    _kernel32.GetCurrentThread.restype = wintypes.HANDLE
+    _kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    _kernel32.GetProcessAffinityMask.argtypes = [
+        wintypes.HANDLE, ctypes.POINTER(ctypes.c_size_t), ctypes.POINTER(ctypes.c_size_t)
+    ]
+    _kernel32.GetProcessAffinityMask.restype = wintypes.BOOL
+    _kernel32.SetThreadAffinityMask.argtypes = [wintypes.HANDLE, ctypes.c_size_t]
+    _kernel32.SetThreadAffinityMask.restype = ctypes.c_size_t
 
 
-def _preprocess(signal: np.ndarray, sample_rate: int = 1000) -> np.ndarray:
-    """数据预处理：把原始振动信号转换成模型输入格式"""
-    fixed_len = 5000
-    if len(signal) > fixed_len:
-        signal = signal[:fixed_len]
+@contextmanager
+def _single_cpu():
+    """仅绑定本次调用线程到一个允许的CPU，退出后恢复原亲和性。"""
+    if sys.platform == 'win32':
+        process_mask = ctypes.c_size_t()
+        system_mask = ctypes.c_size_t()
+        if not _kernel32.GetProcessAffinityMask(
+            _kernel32.GetCurrentProcess(), ctypes.byref(process_mask), ctypes.byref(system_mask)
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+        thread = _kernel32.GetCurrentThread()
+        previous = _kernel32.SetThreadAffinityMask(thread, process_mask.value & -process_mask.value)
+        if not previous:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            yield
+        finally:
+            if not _kernel32.SetThreadAffinityMask(thread, previous):
+                raise ctypes.WinError(ctypes.get_last_error())
     else:
-        signal = np.pad(signal, (0, fixed_len - len(signal)), mode="constant")
-    mean = np.mean(signal)
-    std = np.std(signal)
-    if std > 0:
-        signal = (signal - mean) / std
-    return signal.astype(np.float32)
+        previous = os.sched_getaffinity(0)
+        os.sched_setaffinity(0, {min(previous)})
+        try:
+            yield
+        finally:
+            os.sched_setaffinity(0, previous)
 
 
-def predict(channels_data: Dict[str, list], sample_rate: int = 1000) -> Optional[Dict]:
-    """
-    神经网络预测主函数
-    如果模型未启用或加载失败，返回 None（云端自动回退到简化算法）
-    """
-    if not NN_ENABLED:
+class FaultPredictor:
+    """单个CPU会话；模型执行与预处理共享一个核，不加载训练框架。"""
+
+    def __init__(self, model_path, metadata_path, *, batch_size, max_windows):
+        import onnxruntime as ort
+
+        self.metadata = json.loads(Path(metadata_path).read_text(encoding='utf-8-sig'))
+        if self.metadata['smoke_only']:
+            raise ValueError('正式推理需要训练完成的模型，不能使用smoke产物')
+        self.batch_size = batch_size
+        self.max_windows = max_windows
+        self._execution_lock = Lock()
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = config.NN_THREADS
+        options.inter_op_num_threads = config.NN_THREADS
+        options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+        with _single_cpu():
+            self.session = ort.InferenceSession(
+                str(model_path), sess_options=options, providers=['CPUExecutionProvider']
+            )
+
+    def preprocess(self, signal, sample_rate):
+        """与训练相同：抗混叠重采样，整窗均匀选样，不补零或拼接尾段。"""
+        values = np.asarray(signal, dtype=np.float64)
+        source_fs = int(sample_rate)
+        if source_fs != sample_rate or source_fs <= 0:
+            raise ValueError('sample_rate必须为实际整数Hz')
+        target_fs = self.metadata['model_sample_rate_hz']
+        if source_fs != target_fs:
+            divisor = gcd(source_fs, target_fs)
+            values = resample_poly(values, target_fs//divisor, source_fs//divisor)
+        values = values.astype(np.float32)
+        length = self.metadata['window_length']
+        available = len(values)//length
+        if available == 0:
+            return np.empty((0, 1, length), dtype=np.float32)
+        selected = np.linspace(0, available-1, min(available, self.max_windows), dtype=int)
+        windows = np.stack([values[i*length:(i+1)*length] for i in selected])
+        windows = (windows-windows.mean(1, keepdims=True))/np.maximum(windows.std(1, keepdims=True), 1e-8)
+        return windows[:, None, :]
+
+    def describe(self, scores, windows):
+        if not windows:
+            return {'evaluation_status': 'not_evaluable', 'reason': 'signal_shorter_than_model_window',
+                    'window_count': 0}
+        ranking = np.argsort(-scores)
+        names = self.metadata['class_names']
+        labels = self.metadata['class_names_zh']
+        return {'evaluation_status': 'evaluated', 'model': self.metadata['architecture'],
+                'training_epoch': self.metadata['completed_epochs'], 'window_count': windows,
+                'prediction': names[ranking[0]], 'prediction_zh': labels[ranking[0]],
+                'class_id': int(ranking[0]), 'score_type': 'cosine_similarity',
+                'cosine_score': float(scores[ranking[0]]),
+                'ranking': [{'class_name': names[i], 'label': labels[i], 'score': float(scores[i])} for i in ranking]}
+
+    def predict(self, channels_data, sample_rate, summary_channel=None):
+        """串行诊断；summary_channel为预先指定的真实通道键，None按全部窗口平均。"""
+        with self._execution_lock, _single_cpu():
+            return self._predict(channels_data, sample_rate, summary_channel)
+
+    def _predict(self, channels_data, sample_rate, summary_channel=None):
+        channels = {}
+        score_sum = np.zeros(len(self.metadata['class_names']), dtype=np.float64)
+        count = 0
+        for channel, signal in channels_data.items():
+            windows = self.preprocess(signal, sample_rate)
+            total = np.zeros_like(score_sum)
+            for start in range(0, len(windows), self.batch_size):
+                scores = self.session.run(['cosine_scores'], {'signal': windows[start:start+self.batch_size]})[0]
+                total += scores.sum(0, dtype=np.float64)
+            channels[channel] = self.describe(total/max(1, len(windows)), len(windows))
+            score_sum += total
+            count += len(windows)
+        summary = (self.describe(score_sum/max(1, count), count)
+                   if summary_channel is None else channels[summary_channel])
+        return {**summary, 'channels': channels,
+                'summary_channels': list(channels) if summary_channel is None else [summary_channel],
+                'source_sample_rate_hz': sample_rate,
+                'model_sample_rate_hz': self.metadata['model_sample_rate_hz']}
+
+
+_load_lock = Lock()
+
+
+@lru_cache(maxsize=1)
+def _load_predictor():
+    return FaultPredictor(config.NN_MODEL_PATH, config.NN_METADATA_PATH,
+                          batch_size=config.NN_BATCH_SIZE,
+                          max_windows=config.NN_MAX_WINDOWS_PER_CHANNEL)
+
+
+def get_predictor():
+    """首次加载在缓存外加锁，所有并发调用复用同一会话。"""
+    with _load_lock:
+        return _load_predictor()
+
+
+def predict(channels_data, sample_rate, summary_channel=None):
+    """关闭时不参与诊断；预先选定汇总通道，保留全部通道各自的结果。"""
+    if not config.NN_ENABLED:
         return None
-    model = _load_model()
-    if model is None:
-        return None
-    try:
-        ch1_data = np.array(channels_data.get("ch1", []))
-        if len(ch1_data) == 0:
-            return None
-        input_tensor = _preprocess(ch1_data, sample_rate)
-        # TODO: 在此补充模型推理代码
-        logger.warning("[NN] 模型已加载，但推理代码尚未实现，请修改 nn_predictor.py")
-        return None
-    except Exception as e:
-        logger.error(f"[NN] 推理异常: {e}")
-        return None
+    return get_predictor().predict(channels_data, sample_rate, summary_channel)

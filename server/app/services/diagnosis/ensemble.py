@@ -4,15 +4,16 @@ from __future__ import annotations
 
 from dataclasses import replace
 from typing import Dict
+
 import numpy as np
 
-from .engine import BearingMethod, GearMethod, DenoiseMethod, DiagnosisEngine
-from .features import compute_time_features
-from .domain import DiagnosisKey
 from .adapters import combine_method_results
-from .gear.planetary import is_planetary_config
 from .assessment import SEVERITY
-from .domain import DiagnosisConclusion
+from .calibration import profiles as calibration_profiles
+from .domain import DiagnosisConclusion, DiagnosisKey
+from .engine import BearingMethod, DenoiseMethod, DiagnosisEngine, GearMethod
+from .features import compute_time_features
+from .gear.planetary import is_planetary_config
 
 
 def _safe_denoise(value):
@@ -110,6 +111,12 @@ def run_research_ensemble(
         raise ValueError("invalid_sample_rate")
     arr = arr[: int(fs * min(max_seconds or 5.0, 5.0))]
     config = _profile_config(profile, denoise_method)
+    calibrated_bearing = (bearing_params or {}).get("calibration_profile")
+    calibrated_gear = (gear_teeth or {}).get("calibration_profile")
+    if calibrated_bearing:
+        config["bearing"] = [BearingMethod(calibration_profiles()[calibrated_bearing]["bearing"]["method"])]
+    if calibrated_gear:
+        config["gear"] = [GearMethod(calibration_profiles()[calibrated_gear]["gear"]["method"])]
     key = diagnosis_key or DiagnosisKey("interactive", 1, 1, denoise_method)
     bearing_results, gear_results = {}, {}
     selected_bearing = bool(bearing_params) or not gear_teeth

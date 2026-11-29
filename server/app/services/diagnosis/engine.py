@@ -4,37 +4,38 @@
 统一入口：前端通过 strategy / method 参数选择不同的诊断算法组合。
 """
 
-import numpy as np
 from enum import Enum
-from typing import Dict, List, Optional, Any, Mapping
+from typing import Any, Dict, Mapping, Optional
 
-from .signal_utils import prepare_signal, linear_detrend, denoise_signal
-from app.algorithms.core import Spectrum
-from app.algorithms.mechanics import BearingGeometry, FixedAxisGearGeometry
-from app.algorithms.pipelines.gear.fixed_axis import FixedAxisGearPipeline
+import numpy as np
+
 from app.algorithms.bearing.analysis import analyze_envelope_spectrum
 from app.algorithms.bearing.evaluation import evaluate_envelope
-from app.algorithms.pipelines.bearing import BearingEnvelopePipeline
+from app.algorithms.core import Spectrum
+from app.algorithms.gear.planetary.types import (
+    PlanetaryBaseline,
+    PlanetaryMomentHistory,
+)
+from app.algorithms.mechanics import BearingGeometry, FixedAxisGearGeometry
 from app.algorithms.order import (
     AutomaticOrderPipeline,
     ConstantSpeedOrderPipeline,
     LocalSpeedEstimates,
     OrderAnalysis,
     OrderParameters,
-    OrderSpectrum,
     ScalarSpeed,
-    SpeedSearchRange,
     SpeedTrajectory,
 )
-from .advanced_bearing import ADVANCED_BEARING_METHODS, analyze_advanced_bearing
-from .gear.planetary import analyze_planetary_gear, is_planetary_config
-from app.algorithms.gear.planetary.types import (
-    PlanetaryBaseline,
-    PlanetaryMomentHistory,
-)
-from .features import compute_time_features, has_bearing_params, has_gear_params
+from app.algorithms.pipelines.bearing import BearingEnvelopePipeline
+from app.algorithms.pipelines.gear.fixed_axis import FixedAxisGearPipeline
+
 from .adapters import adapt_method_result, combine_method_results, unavailable_result
+from .advanced_bearing import ADVANCED_BEARING_METHODS, analyze_advanced_bearing
+from .calibration import apply_calibration
 from .domain import DiagnosisKey
+from .features import compute_time_features, has_bearing_params, has_gear_params
+from .gear.planetary import analyze_planetary_gear, is_planetary_config
+from .signal_utils import denoise_signal, linear_detrend, prepare_signal
 
 
 def bearing_geometry_from_config(
@@ -246,6 +247,7 @@ class DiagnosisEngine:
                 max_freq=max_freq,
                 _cached_order=_cached_order,
             )
+            raw = apply_calibration(raw, self.bearing_params, "bearing")
             return adapt_method_result(
                 raw,
                 key=self.diagnosis_key,
@@ -580,6 +582,7 @@ class DiagnosisEngine:
             raise ValueError("已知转频必须是有限正数；未知转频请传 None")
         try:
             raw = self._analyze_gear(signal, fs, rot_freq, preprocess, _cached_order)
+            raw = apply_calibration(raw, self.gear_teeth, "gear")
             return adapt_method_result(
                 raw,
                 key=self.diagnosis_key,
