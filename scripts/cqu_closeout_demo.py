@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import hashlib
 import sys
 from pathlib import Path
 
@@ -27,13 +28,19 @@ def prepare(manifest_path, cfg, destination):
     )
     for i, (label, entry) in enumerate(limited(sorted(chosen.items()), cfg), cfg["demo_batch_index"]):
         group = Path(entry["original_path"]).parent
-        columns = [
-            np.fromfile(
-                group / f"{group.name}#6-{channel}.tim", dtype="<i4", count=count
-            )
-            >> 8
-            for channel in cfg["channels"]
-        ]
+        channels = [int(channel) for channel in cfg["channels"]]
+        columns = []
+        evidence = []
+        for channel in channels:
+            path = group / f"{group.name}#6-{channel}.tim"
+            packed = np.fromfile(path, dtype="<i4", count=count)
+            if not len(packed) or not np.all((packed & 255) == channel - 1):
+                raise ValueError(f"TIM通道标签与文件通道不一致: {path}")
+            columns.append(packed >> 8)
+            evidence.append({"channel": channel, "path": str(path),
+                             "sha256": hashlib.sha256(path.read_bytes()).hexdigest()})
+        if len({len(column) for column in columns}) != 1:
+            raise ValueError(f"TIM通道长度不一致: {group}")
         file = f"{i}.counts.bin"
         np.stack(columns, axis=1).astype("<i4").tofile(destination / file)
         records.append(
@@ -46,6 +53,8 @@ def prepare(manifest_path, cfg, destination):
                 "counts_file": file,
                 "samples": len(columns[0]),
                 "sample_rate_hz": cfg["sample_rate_hz"],
+                "storage_channels": channels,
+                "source_files": evidence,
             }
         )
     (destination / "bundle.json").write_text(
@@ -64,8 +73,17 @@ def register(bundle_dir, cfg, refresh=False):
     from app.models import Device, SensorData
     from app.services.analyzer import analyze_device
     from app.services.diagnosis_store import save_batch
+    from app.services.alarms import generate_alarms
 
     bundle = json.loads((bundle_dir / "bundle.json").read_text(encoding="utf-8"))
+    # 整包校验后才写数据库，避免导到一半才发现通道或文件错误。
+    for item in limited(bundle["records"], cfg):
+        channels = item.get("storage_channels", [int(ch) for ch in cfg["channels"]])
+        if set(channels) != {int(ch) for ch in cfg["channels"]} or len(set(channels)) != len(channels):
+            raise ValueError(f"演示包通道与来源配置不一致: {item['device_id']}")
+        path = bundle_dir / item["counts_file"]
+        if path.stat().st_size != item["samples"] * len(channels) * np.dtype("<i4").itemsize:
+            raise ValueError(f"演示包文件大小与通道/点数不符: {path}")
     Base.metadata.create_all(engine)
     outcomes = []
     with SessionLocal() as db:
@@ -89,19 +107,32 @@ def register(bundle_dir, cfg, refresh=False):
             )
             device.bearing_params = bearings
             device.gear_teeth = gears
+            device.channel_count = len(cfg["channels"])
+            device.channel_names = {ch: cfg["channel_name_template"].format(channel=ch) for ch in cfg["channels"]}
+            device.sample_rate = item["sample_rate_hz"]
             db.add(device)
+            db.flush()
             path = (bundle_dir / item["counts_file"]).resolve()
-            matrix = np.memmap(path, dtype="<i4", mode="r").reshape(-1, len(cfg["channels"]))
-            signals = {f"ch{ch}": matrix[:, int(ch)-1].astype(float) for ch in cfg["channels"]}
-            if existing is None:
-                for ch in cfg["channels"]:
+            channels = item.get("storage_channels", [int(ch) for ch in cfg["channels"]])
+            matrix = np.memmap(path, dtype="<i4", mode="r").reshape(-1, len(channels))
+            signals = {f"ch{ch}": matrix[:, channels.index(int(ch))].astype(float) for ch in cfg["channels"]}
+            for ch in cfg["channels"]:
+                record = db.query(SensorData).filter_by(device_id=device.device_id, batch_index=cfg["demo_batch_index"], channel=int(ch)).first()
+                source = {"kind": "dc24_counts", "job_id": item["record_id"], "path": str(path),
+                          "start_sample": 0, "end_sample": len(matrix), "storage_channels": channels,
+                          "motor_rpm": item["motor_rpm"], "speed_source": "cqu_manifest_motor_rpm"}
+                if record is None:
                     db.add(SensorData(
                         device_id=device.device_id, batch_index=cfg["demo_batch_index"], channel=int(ch),
                         sample_rate=item["sample_rate_hz"], is_special=1, is_analyzed=1,
-                        data={"kind": "dc24_counts", "job_id": item["record_id"], "path": str(path), "start_sample": 0, "end_sample": len(matrix)},
+                        data=source,
                     ))
+                else:
+                    record.data = source
+                    record.sample_rate = item["sample_rate_hz"]
             result = analyze_device(signals, item["sample_rate_hz"], device, item["motor_rpm"]/60, cfg["_resolved_profile"]["analysis"]["denoise_method"], cfg["demo_batch_index"])
             save_batch(db, device.device_id, cfg["demo_batch_index"], cfg["_resolved_profile"]["analysis"]["denoise_method"], result)
+            generate_alarms(db, device.device_id, result, batch_index=cfg["demo_batch_index"])
             db.commit()
             neural = result["neural_prediction"]
             outcomes.append({

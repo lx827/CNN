@@ -64,6 +64,7 @@ DC24_REMOTE_START_TIMEOUT_SECONDS = int(os.getenv("DC24_REMOTE_START_TIMEOUT_SEC
 DC24_CHANNELS = tuple(
     int(item.strip()) for item in os.getenv("DC24_CHANNELS", "1,2,3,4").split(",")
 )  # 可供采集任务启用的真实通道号；硬件帧仍固定保存四路
+DC24_DIAGNOSIS_PROFILE = os.getenv("DC24_DIAGNOSIS_PROFILE", "cqu")
 
 # ========== 设备配置 ==========
 DEVICE_ID = "WTG-001"

@@ -207,6 +207,7 @@ class AcquisitionTests(unittest.TestCase):
             self.assertTrue(all(record.is_special == 1 for record in records))
             self.assertTrue(all(record.is_analyzed == 0 for record in records))
             self.assertEqual(db.query(Device).one().device_id, "test")
+            self.assertEqual(db.query(Device).one().bearing_params["diagnosis_profile"], "cqu")
             self.assertEqual(db.query(Alarm).count(), 0)
             self.assertEqual(db.query(Diagnosis).count(), 0)
 

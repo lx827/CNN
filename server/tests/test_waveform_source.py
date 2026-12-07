@@ -36,6 +36,38 @@ class WaveformSourceTests(unittest.TestCase):
         self.db.close()
         self.engine.dispose()
 
+    def test_explicit_three_channel_storage_preserves_column_identity(self):
+        counts = np.array([[10, 30, 50], [11, 31, 51], [12, 32, 52]], dtype="<i4")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "three.counts.bin"
+            counts.tofile(path)
+            source = {"kind": "dc24_counts", "job_id": "three", "path": str(path),
+                      "storage_channels": [1, 3, 5], "start_sample": 0, "end_sample": 3}
+            self.db.add(SensorData(device_id="THREE", batch_index=101, channel=3,
+                                   data=source, sample_rate=10000))
+            self.db.commit()
+            waveform = load_waveform(self.db, "THREE", 101)
+            np.testing.assert_array_equal(waveform.signals["ch3"], [30, 31, 32])
+
+    def test_explicit_storage_rejects_missing_channel_and_invalid_window(self):
+        counts = np.arange(9, dtype="<i4")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "three.counts.bin"
+            counts.tofile(path)
+            source = {"kind": "dc24_counts", "job_id": "three", "path": str(path),
+                      "storage_channels": [1, 2, 3], "start_sample": 0, "end_sample": 3}
+            record = SensorData(device_id="THREE", batch_index=101, channel=4,
+                                data=source, sample_rate=10000)
+            self.db.add(record)
+            self.db.commit()
+            with self.assertRaisesRegex(ValueError, "counts_storage_channels_invalid"):
+                load_waveform(self.db, "THREE", 101)
+            record.channel = 3
+            record.data = {**source, "end_sample": 4}
+            self.db.commit()
+            with self.assertRaisesRegex(ValueError, "counts_sample_window_invalid"):
+                load_waveform(self.db, "THREE", 101)
+
     def test_database_arrays_keep_values_and_records(self):
         values = [0.0, 1.25, -2.5, 4.0]
         self.db.add(Device(device_id="DB", sample_rate=25600, is_online=1))
