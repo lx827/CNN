@@ -25,16 +25,17 @@ const parseInterval = seconds => {
 }
 const clone = value => JSON.parse(JSON.stringify(value))
 const emptyBearing = () => ({ n: null, d: null, D: null, alpha: null })
+const channelIds = count => Array.isArray(count) ? count : Array.from({ length: count }, (_, idx) => idx + 1)
 const channelParams = count => ({
-  gear_teeth: Object.fromEntries(Array.from({ length: count }, (_, idx) => [String(idx + 1), mechanicalGearForm({})])),
-  bearing_params: { diagnosis_profile: '', ...Object.fromEntries(Array.from({ length: count }, (_, idx) => [String(idx + 1), emptyBearing()])) },
+  gear_teeth: Object.fromEntries(channelIds(count).map(channel => [String(channel), mechanicalGearForm({})])),
+  bearing_params: { diagnosis_profile: '', ...Object.fromEntries(channelIds(count).map(channel => [String(channel), emptyBearing()])) },
 })
 
 const profileMechanicalForm = (profile, count) => {
   const mechanics = profile?.mechanics || {}
   const result = channelParams(count)
   result.bearing_params.diagnosis_profile = profile?.id || ''
-  for (let i = 1; i <= count; i++) {
+  for (const i of channelIds(count)) {
     const ch = String(i)
     const channel = mechanics.channels?.[ch] || {}
     const ratio = channel.reference_speed_ratio ?? mechanics.reference_speed_ratio
@@ -46,7 +47,7 @@ const profileMechanicalForm = (profile, count) => {
 }
 const nonempty = values => Object.fromEntries(Object.entries(values).filter(([, value]) => value != null))
 // 显示继承字段，保留原配置元数据；保存时只写与来源不同的覆盖值。
-const mechanicalForm = (config, count, profile) => {
+const mechanicalForm = (config, count, profile, profiles) => {
   const bearing = config.bearing_params || {}
   const gear = config.gear_teeth || {}
   const oldBearing = ['n', 'd', 'D', 'alpha'].some(key => key in bearing)
@@ -55,11 +56,14 @@ const mechanicalForm = (config, count, profile) => {
   result.bearing_params = { ...result.bearing_params, ...clone(bearing), diagnosis_profile: bearing.diagnosis_profile || gear.diagnosis_profile || profile?.id || '' }
   result.gear_teeth = { ...result.gear_teeth, ...clone(gear) }
   const inherited = profileMechanicalForm(profile, count)
-  for (let i = 1; i <= count; i++) {
+  for (const i of channelIds(count)) {
     const ch = String(i)
-    result.bearing_params[ch] = { ...inherited.bearing_params[ch], ...nonempty(clone(oldBearing ? bearing : bearing[ch] || {})) }
+    const channelProfileId = bearing[ch]?.diagnosis_profile || gear[ch]?.diagnosis_profile
+    const channelProfile = profiles.find(item => item.id === channelProfileId) || profile
+    const localInherited = channelProfileId ? profileMechanicalForm(channelProfile, count) : inherited
+    result.bearing_params[ch] = { ...localInherited.bearing_params[ch], ...nonempty(clone(oldBearing ? bearing : bearing[ch] || {})) }
     if (oldBearing) delete result.bearing_params[ch].diagnosis_profile
-    result.gear_teeth[ch] = mechanicalGearForm({ ...inherited.gear_teeth[ch], ...nonempty(clone(oldGear ? gear : gear[ch] || {})) })
+    result.gear_teeth[ch] = mechanicalGearForm({ ...localInherited.gear_teeth[ch], ...nonempty(clone(oldGear ? gear : gear[ch] || {})) })
   }
   if (oldBearing) for (const key of Object.keys(bearing)) if (!/^\d+$/.test(key) && key !== 'diagnosis_profile') delete result.bearing_params[key]
   if (oldGear) for (const key of Object.keys(gear)) if (!/^\d+$/.test(key)) delete result.gear_teeth[key]
@@ -74,21 +78,29 @@ export function useSettings() {
   const savingEdge = ref(false)
   const savingMechanical = ref(false)
   const savingThresholds = ref(false)
+  let loadingConfig = false
   const form = ref({
     device_id: 'WTG-001', upload_interval: 10, task_poll_interval: 5,
-    sample_rate: 25600, window_seconds: 10, channel_count: 3,
+    sample_rate: 25600, window_seconds: 10, channel_count: 3, channel_ids: [1, 2, 3],
     ...channelParams(3), compression_enabled: true, downsample_ratio: 8,
   })
   watch(() => form.value.channel_count, count => {
-    const inherited = profileMechanicalForm(selectedProfile.value, count)
-    for (let i = 1; i <= count; i++) {
+    if (loadingConfig) return
+    form.value.channel_ids = channelIds(count)
+    const inherited = profileMechanicalForm(selectedProfile.value, form.value.channel_ids)
+    for (const i of form.value.channel_ids) {
       const ch = String(i)
       if (!form.value.gear_teeth[ch]) form.value.gear_teeth[ch] = inherited.gear_teeth[ch]
       if (!form.value.bearing_params[ch]) form.value.bearing_params[ch] = inherited.bearing_params[ch]
     }
-    if (Number(activeMechanicalChannel.value) > count) activeMechanicalChannel.value = '1'
-  })
+    if (!form.value.channel_ids.includes(Number(activeMechanicalChannel.value))) activeMechanicalChannel.value = String(form.value.channel_ids[0])
+  }, { flush: 'sync' })
   const selectedProfile = computed(() => diagnosisProfiles.value.find(profile => profile.id === form.value.bearing_params.diagnosis_profile) || null)
+  const profileForChannel = channel => diagnosisProfiles.value.find(profile => profile.id === (form.value.bearing_params[channel]?.diagnosis_profile || form.value.gear_teeth[channel]?.diagnosis_profile)) || selectedProfile.value
+  const channelAnalysis = computed(() => Object.fromEntries(channelIds(form.value.channel_ids).map(value => {
+    const channel = String(value), source = profileForChannel(channel)
+    return [channel, { profile: source?.id || '', ...source?.analysis, ...source?.mechanics?.channels?.[channel]?.analysis }]
+  })))
   const savedProfileLabel = computed(() => diagnosisProfiles.value.find(profile => profile.id === savedProfileId.value)?.label || '共用 YAML + 设备手工参数')
   const activeMechanicalChannel = ref('1')
   const syncTargetChannels = ref([])
@@ -123,15 +135,18 @@ export function useSettings() {
       if (deviceId !== form.value.device_id) return
       const d = res.data
       const count = d.channel_count ?? 3
+      const ids = d.channel_ids || channelIds(count)
+      loadingConfig = true
       form.value = {
         device_id: deviceId,
         upload_interval: d.upload_interval ?? 10, task_poll_interval: d.task_poll_interval ?? 5,
         sample_rate: d.sample_rate ?? 25600, window_seconds: d.window_seconds ?? 10,
-        channel_count: count, compression_enabled: d.compression_enabled ?? true,
-        downsample_ratio: d.downsample_ratio ?? 8, ...mechanicalForm(d, count, d.resolved_diagnosis_profile),
+        channel_count: count, channel_ids: ids, compression_enabled: d.compression_enabled ?? true,
+        downsample_ratio: d.downsample_ratio ?? 8, ...mechanicalForm(d, ids, d.resolved_diagnosis_profile, diagnosisProfiles.value),
       }
+      loadingConfig = false
       savedProfileId.value = form.value.bearing_params.diagnosis_profile
-      activeMechanicalChannel.value = '1'
+      activeMechanicalChannel.value = String(ids[0])
       channelNames.value = Object.fromEntries(Array.from({ length: 8 }, (_, idx) => [String(idx + 1), d.channel_names?.[String(idx + 1)] || `通道${idx + 1}`]))
       const parsed = parseInterval(form.value.upload_interval)
       intervalValue.value = parsed.value
@@ -142,7 +157,7 @@ export function useSettings() {
     }
   }
   const onLoadProfileMechanical = () => {
-    const params = profileMechanicalForm(selectedProfile.value, form.value.channel_count)
+    const params = profileMechanicalForm(selectedProfile.value, form.value.channel_ids)
     form.value.gear_teeth = params.gear_teeth
     form.value.bearing_params = params.bearing_params
   }
@@ -174,7 +189,7 @@ export function useSettings() {
         upload_interval: computedSeconds.value, task_poll_interval: form.value.task_poll_interval,
         sample_rate: form.value.sample_rate, window_seconds: form.value.window_seconds,
         channel_count: form.value.channel_count,
-        channel_names: Object.fromEntries(Array.from({ length: form.value.channel_count }, (_, idx) => [String(idx + 1), channelNames.value[idx + 1] || `通道${idx + 1}`])),
+        channel_names: Object.fromEntries(form.value.channel_ids.map(channel => [String(channel), channelNames.value[channel] || `通道${channel}`])),
         compression_enabled: form.value.compression_enabled, downsample_ratio: form.value.downsample_ratio,
       }
       if (applyEdgeToAll.value) {
@@ -192,9 +207,12 @@ export function useSettings() {
   const onSaveMechanical = async () => {
     savingMechanical.value = true
     try {
-      const inherited = profileMechanicalForm(selectedProfile.value, form.value.channel_count)
-      const gear = Object.fromEntries(Object.entries(form.value.gear_teeth).map(([key, value]) => [key, /^\d+$/.test(key) ? explicitMechanicalValues(mechanicalGearPayload(value), inherited.gear_teeth[key]) : clone(value)]))
-      const bearing = Object.fromEntries(Object.entries(form.value.bearing_params).map(([key, value]) => [key, /^\d+$/.test(key) ? explicitMechanicalValues(value, inherited.bearing_params[key]) : clone(value)]))
+      const inherited = Object.fromEntries(form.value.channel_ids.map(value => {
+        const channel = String(value)
+        return [channel, profileMechanicalForm(profileForChannel(channel), form.value.channel_ids)]
+      }))
+      const gear = Object.fromEntries(Object.entries(form.value.gear_teeth).map(([key, value]) => [key, /^\d+$/.test(key) ? explicitMechanicalValues(mechanicalGearPayload(value), inherited[key]?.gear_teeth[key]) : clone(value)]))
+      const bearing = Object.fromEntries(Object.entries(form.value.bearing_params).map(([key, value]) => [key, /^\d+$/.test(key) ? explicitMechanicalValues(value, inherited[key]?.bearing_params[key]) : clone(value)]))
       await updateDeviceConfig(form.value.device_id, { gear_teeth: gear, bearing_params: bearing })
       savedProfileId.value = form.value.bearing_params.diagnosis_profile
       ElMessage.success('诊断来源与机械参数已保存；参数变更后请重新诊断批次')
@@ -206,7 +224,7 @@ export function useSettings() {
   const onReset = () => loadConfig()
   const onSyncMechanical = () => {
     const source = activeMechanicalChannel.value
-    for (let i = 1; i <= form.value.channel_count; i++) {
+    for (const i of form.value.channel_ids) {
       const channel = String(i)
       if (channel === source) continue
       for (const key of ['n', 'd', 'D', 'alpha']) {
@@ -238,7 +256,7 @@ export function useSettings() {
     await onDeviceChange()
   })
   return {
-    deviceList, diagnosisProfiles, selectedProfile, savedProfileLabel, form, channelNames,
+    deviceList, diagnosisProfiles, selectedProfile, savedProfileLabel, channelAnalysis, form, channelNames,
     activeMechanicalChannel, syncTargetChannels, applyEdgeToAll, intervalValue, intervalUnit,
     computedSeconds, thresholds, thresholdEnabled, savingEdge, savingMechanical, savingThresholds,
     onDeviceChange, onSaveEdgeConfig, onReset, onSaveMechanical, onProfileChange, onLoadProfileMechanical,

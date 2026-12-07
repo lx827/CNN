@@ -55,7 +55,7 @@
         <el-option label="全量" value="exhaustive" />
       </el-select>
       <el-input-number v-if="selectedMethod !== 'neural' || runMode !== 'single'" :model-value="rotFrequency" :min="0.001" :precision="3" placeholder="电机转频 Hz" controls-position="right" @update:model-value="$emit('update:rotFrequency', $event)" />
-      <span v-if="selectedMethod !== 'neural' || runMode !== 'single'" class="field-hint">电机参考转频 Hz；留空读取采集转速，缺失时估计。{{ currentSpeedRatio != null ? `当前测点轴速 = 电机轴速 × ${currentSpeedRatio}` : '当前测点轴速比未配置' }}{{ rotFrequency > 0 && currentSpeedRatio > 0 ? `；测点 ${Number((rotFrequency * currentSpeedRatio).toFixed(4))} Hz` : '' }}</span>
+      <span v-if="selectedMethod !== 'neural' || runMode !== 'single'" class="field-hint">电机参考转频 Hz；留空读取采集转速，CQU未记录时需填写；其他来源按配置估计。{{ currentSpeedRatio != null ? `当前测点轴速 = 电机轴速 × ${currentSpeedRatio}` : '当前测点轴速比未配置' }}{{ rotFrequency > 0 && currentSpeedRatio > 0 ? `；测点 ${Number((rotFrequency * currentSpeedRatio).toFixed(4))} Hz` : '' }}</span>
       <el-input v-if="selectedMethod === 'composite_cvs_med_msb' && runMode === 'single'" :model-value="compositeAlignment" type="textarea" :rows="3"
         class="alignment-input" placeholder="CVS采集对齐记录 JSON（可留空查看缺失前提）" @update:model-value="$emit('update:compositeAlignment', $event)" />
       <template v-if="runMode !== 'single' || selectedMethod === 'mckd'">

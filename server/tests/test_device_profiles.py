@@ -56,7 +56,8 @@ class DeviceProfileTests(unittest.TestCase):
         self.assertEqual(result['bearing_params']['diagnosis_profile'], 'ottawa')
         self.assertEqual(result['resolved_diagnosis_profile']['id'], 'ottawa')
         self.assertEqual(result['sample_rate'], 48000)
-        self.assertEqual(len(result['resolved_channels']), 3)
+        self.assertEqual(result['channel_ids'], [1])
+        self.assertEqual(len(result['resolved_channels']), 1)
         self.assertIsNone(result['resolved_channels']['1']['bearing_params']['alpha'])
         with Session(engine) as db:
             self.assertEqual(db.query(Diagnosis).filter_by(device_id='A').count(), 0)
@@ -78,13 +79,20 @@ class DeviceProfileTests(unittest.TestCase):
         with Session(engine) as db:
             db.add(Device(device_id='CQU', channel_count=4, sample_rate=10000,
                           gear_teeth={'diagnosis_profile': 'cqu'}, bearing_params={}))
+            db.add(Device(device_id='SPARSE', channel_count=1, sample_rate=10000,
+                          channel_names={'4': '测点6-4'}, bearing_params={'diagnosis_profile': 'cqu'}))
+            db.add(SensorData(device_id='SPARSE', batch_index=101, channel=4, sample_rate=10000, data=[1, 2]))
             db.commit()
         with TestClient(app) as client:
             response = client.get('/api/devices/CQU/config')
             self.assertEqual(response.status_code, 200, response.text)
             config = response.json()['data']
+            sparse = client.get('/api/devices/SPARSE/config').json()['data']
         self.assertEqual(config['resolved_diagnosis_profile']['id'], 'cqu')
         self.assertEqual(set(config['resolved_channels']), {'1', '2', '3', '4'})
+        self.assertEqual(sparse['channel_ids'], [4])
+        self.assertEqual(set(sparse['resolved_channels']), {'4'})
+        self.assertEqual(sparse['resolved_channels']['4']['gear_teeth']['input'], 40)
         for channel, ratio, teeth in [('1', 1, 80), ('2', 1, 80), ('3', 2, 40), ('4', 2, 40)]:
             resolved = config['resolved_channels'][channel]
             self.assertEqual(resolved['bearing_params']['D'], 25.26)

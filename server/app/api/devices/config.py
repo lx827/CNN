@@ -6,7 +6,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.database import get_db
-from app.models import Device, Diagnosis
+from app.models import Device, Diagnosis, SensorData
 from app.core.diagnosis_profiles import load_profile, list_profiles
 from app.services.diagnosis_store import summary_state
 from app.services.diagnosis.configuration import parameters_for_channel, resolve_configuration
@@ -82,7 +82,10 @@ def get_device_config(device_id: str, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="设备不存在")
 
     resolved_channels = {}
-    for channel in range(1, device.channel_count + 1):
+    recorded_channels = {channel for (channel,) in db.query(SensorData.channel).filter(SensorData.device_id == device_id).distinct()}
+    named_channels = {int(channel) for channel in (device.channel_names or {}) if channel.isdigit() and int(channel) > 0}
+    channel_ids = sorted(recorded_channels | named_channels) or list(range(1, device.channel_count + 1))
+    for channel in channel_ids:
         profile, bearing, gear = resolve_configuration(
             bearing_params=parameters_for_channel(device.bearing_params, channel),
             gear_teeth=parameters_for_channel(device.gear_teeth, channel),
@@ -105,6 +108,7 @@ def get_device_config(device_id: str, db: Session = Depends(get_db)):
             "sample_rate": device.sample_rate,
             "window_seconds": device.window_seconds,
             "channel_count": device.channel_count,
+            "channel_ids": channel_ids,
             "channel_names": device.channel_names,
             "gear_teeth": device.gear_teeth,
             "bearing_params": device.bearing_params,

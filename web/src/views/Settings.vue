@@ -24,6 +24,7 @@
       :diagnosis-profiles="diagnosisProfiles"
       :selected-profile="selectedProfile"
       :saved-profile-label="savedProfileLabel"
+      :channel-analysis="channelAnalysis"
       @load-profile="onLoadProfileMechanical"
       @profile-change="onProfileChange"
       @save="onSaveMechanical"
@@ -54,7 +55,7 @@ import ConfigNotesCard from '../components/settings/ConfigNotesCard.vue'
 import { useSettings, thresholdItems } from '../composables/useSettings'
 
 const {
-  deviceList, diagnosisProfiles, selectedProfile, savedProfileLabel, form, channelNames, activeMechanicalChannel, applyEdgeToAll,
+  deviceList, diagnosisProfiles, selectedProfile, savedProfileLabel, channelAnalysis, form, channelNames, activeMechanicalChannel, applyEdgeToAll,
   intervalValue, intervalUnit, computedSeconds,
   thresholds, thresholdEnabled,
   savingEdge, savingMechanical, savingThresholds,

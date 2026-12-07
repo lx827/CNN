@@ -6,6 +6,7 @@
 const asObject = value => value && typeof value === 'object' ? value : {}
 
 export const bearingReasonText = reason => ({
+  calibration_mechanical_scope_mismatch: '机械参数已超出冻结校准范围，请核对参数或重新校准',
   missing_stable_comb_frequencies: '请提供稳定梳状基频并确认整段稳定',
   time_varying_comb_requires_time_frequency_model: '未确认梳状频率稳定；时变梳状干扰需要时频模型',
   missing_explicit_target_fault: '未选择周期故障目标，本次实际执行 MED',
