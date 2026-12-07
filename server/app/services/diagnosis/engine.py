@@ -276,7 +276,7 @@ class DiagnosisEngine:
                 max_freq=max_freq,
                 _cached_order=_cached_order,
             )
-            raw = apply_calibration(raw, self.bearing_params, "bearing", self.denoise_method.value, window_seconds=len(signal) / fs, sample_rate_hz=fs, method_options=self.bearing_options)
+            raw = apply_calibration(raw, self.bearing_params, "bearing", self.denoise_method.value, window_seconds=len(signal) / fs, sample_rate_hz=fs, method_options=self.bearing_options, channel=self.diagnosis_key.channel)
             raw["configuration"] = {**configuration_evidence(self.profile, sample_rate_hz=fs), "effective_method": raw["method"], "effective_bearing_options": self.bearing_options, "bearing_params": self.bearing_params, "gear_teeth": self.gear_teeth, "window_seconds": len(signal) / fs, "preprocess": preprocess}
             return adapt_method_result(
                 raw,
@@ -624,7 +624,7 @@ class DiagnosisEngine:
             preprocess = rule.get("preprocess", preprocess)
         try:
             raw = self._analyze_gear(signal, fs, rot_freq, preprocess, _cached_order)
-            raw = apply_calibration(raw, self.gear_teeth, "gear", self.denoise_method.value, window_seconds=len(signal) / fs, sample_rate_hz=fs)
+            raw = apply_calibration(raw, self.gear_teeth, "gear", self.denoise_method.value, window_seconds=len(signal) / fs, sample_rate_hz=fs, channel=self.diagnosis_key.channel)
             raw["configuration"] = {**configuration_evidence(self.profile, sample_rate_hz=fs), "effective_method": raw["method"], "gear_teeth": self.gear_teeth, "window_seconds": len(signal) / fs, "preprocess": preprocess}
             return adapt_method_result(
                 raw,
