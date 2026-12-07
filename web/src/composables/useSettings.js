@@ -2,6 +2,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { mechanicalGearForm, mechanicalGearPayload } from '../utils/planetaryDiagnosis'
 import { ElMessage } from 'element-plus'
+import { methodLabel, profileLabel } from '../utils/researchDisplay'
 import {
   getDevices, getDeviceConfig, getDiagnosisProfiles, updateDeviceConfig, updateBatchDeviceConfig,
   getAlarmThresholds, updateAlarmThresholds,
@@ -99,7 +100,8 @@ export function useSettings() {
   const profileForChannel = channel => diagnosisProfiles.value.find(profile => profile.id === (form.value.bearing_params[channel]?.diagnosis_profile || form.value.gear_teeth[channel]?.diagnosis_profile)) || selectedProfile.value
   const channelAnalysis = computed(() => Object.fromEntries(channelIds(form.value.channel_ids).map(value => {
     const channel = String(value), source = profileForChannel(channel)
-    return [channel, { profile: source?.id || '', ...source?.analysis, ...source?.mechanics?.channels?.[channel]?.analysis }]
+    const analysis = { ...source?.analysis, ...source?.mechanics?.channels?.[channel]?.analysis }
+    return [channel, { profile: source?.label || profileLabel(source?.id), bearing_method: methodLabel(analysis.bearing_method), gear_method: methodLabel(analysis.gear_method) }]
   })))
   const savedProfileLabel = computed(() => diagnosisProfiles.value.find(profile => profile.id === savedProfileId.value)?.label || '共用 YAML + 设备手工参数')
   const activeMechanicalChannel = ref('1')

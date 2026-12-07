@@ -1,6 +1,7 @@
 """CQU 原件导入必须验证 packed 通道身份，不能只依赖文件名。"""
 
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -49,6 +50,18 @@ class CQUImportTests(unittest.TestCase):
     def test_wrong_packed_tag_is_rejected_before_bundle_is_written(self):
         with self.assertRaisesRegex(ValueError, "TIM通道标签与文件通道不一致"):
             self.prepare(swapped=True)
+
+    def test_cli_registration_uses_service_directory_and_absolute_bundle(self):
+        previous = Path.cwd()
+        observations = []
+        def record(bundle, cfg, refresh):
+            observations.append((Path.cwd(), bundle, refresh))
+        try:
+            with patch.object(sys, 'argv', ['cqu_closeout_demo.py', '--register', '--bundle', 'relative-bundle']), patch.object(demo, 'register', side_effect=record):
+                demo.main()
+        finally:
+            os.chdir(previous)
+        self.assertEqual(observations, [(ROOT / 'server', previous / 'relative-bundle', False)])
 
 
 if __name__ == '__main__':

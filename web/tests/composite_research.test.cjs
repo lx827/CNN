@@ -65,7 +65,7 @@ test('真实Vue研究组件渲染五种组合、阶段错误和未知诊断，�
     const html = await renderToString(app)
     assert.match(html, /不可评估/)
     assert.match(html, /没有可融合的有效证据/)
-    assert.match(html, /不按方法数量重复投票/)
+    assert.match(html, /共享信号的方法不重复计票/)
     assert.doesNotMatch(html, /最佳算法|故障概率分布|低冲突|>正常</)
     const known = { evaluation_status: 'evaluated', diagnosis_conclusion: 'normal', health_score: 100,
       coverage: 'complete', evaluations: [], deductions: [] }

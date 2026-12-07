@@ -98,8 +98,8 @@ test('真实Vue明细、综合分析、批次头和设备卡统一渲染中性�
     ] }
     const html = await render(component, { diagnosis: partial })
     assert.match(html, /部分对象形成有效评估/)
-    assert.match(html, /bearing/)
-    assert.match(html, /gear/)
+    assert.match(html, /轴承/)
+    assert.match(html, /齿轮/)
     assert.match(html, /不可判定/)
     assert.match(html, /72\.0/)
   } finally { await server.close() }

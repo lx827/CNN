@@ -9,7 +9,7 @@
               <el-icon :size="22"><CircleClose /></el-icon>
             </div>
             <div class="stat-info">
-              <div class="stat-label">严重告警</div>
+              <div class="stat-label">本页严重告警</div>
               <div class="stat-value danger-text">{{ dangerCount }}</div>
             </div>
           </div>
@@ -22,7 +22,7 @@
               <el-icon :size="22"><Warning /></el-icon>
             </div>
             <div class="stat-info">
-              <div class="stat-label">预警信息</div>
+              <div class="stat-label">本页预警信息</div>
               <div class="stat-value warning-text">{{ warnCount }}</div>
             </div>
           </div>
@@ -35,7 +35,7 @@
               <el-icon :size="22"><CircleCheck /></el-icon>
             </div>
             <div class="stat-info">
-              <div class="stat-label">已处理</div>
+              <div class="stat-label">本页已处理</div>
               <div class="stat-value success-text">{{ handledCount }}</div>
             </div>
           </div>
@@ -148,8 +148,8 @@
     </el-card>
 
     <!-- 详情对话框 -->
-    <el-dialog v-model="dialogVisible" title="告警详情" width="640px">
-      <el-descriptions :column="1" border v-if="selectedAlarm">
+    <el-dialog v-model="dialogVisible" title="告警详情" width="min(860px, 94vw)" class="alarm-detail">
+      <el-descriptions :column="1" border v-if="selectedAlarm" label-width="100px">
         <el-descriptions-item label="告警时间">{{ selectedAlarm.time }}</el-descriptions-item>
         <el-descriptions-item label="设备">{{ selectedAlarm.device_id }}</el-descriptions-item>
         <el-descriptions-item label="通道">
@@ -170,10 +170,10 @@
           </el-tag>
         </el-descriptions-item>
         <el-descriptions-item label="详细描述">
-          <div style="white-space: pre-wrap; line-height: 1.6;">{{ selectedAlarm.description }}</div>
+          <div style="white-space: pre-wrap; line-height: 1.6; overflow-wrap: anywhere;">{{ diagnosticText(selectedAlarm.description) }}</div>
         </el-descriptions-item>
         <el-descriptions-item label="处理建议">
-          <div style="white-space: pre-wrap; line-height: 1.6;">{{ selectedAlarm.suggestion }}</div>
+          <div style="white-space: pre-wrap; line-height: 1.6; overflow-wrap: anywhere;">{{ diagnosticText(selectedAlarm.suggestion) }}</div>
         </el-descriptions-item>
         <el-descriptions-item label="处理状态">
           <el-tag :type="getProcessingTagType(selectedAlarm.status)">
@@ -208,6 +208,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getHistoryAlarmList, updateAlarmStatus, deleteAlarm } from '../api/alarms'
 import { getDevices } from '../api/devices'
+import { diagnosticText } from '../utils/researchDisplay'
 
 const router = useRouter()
 

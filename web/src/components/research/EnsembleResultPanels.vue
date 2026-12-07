@@ -1,33 +1,32 @@
 <template>
   <div class="grid">
     <section v-for="evaluation in result.evaluations || []" :key="evaluation.object_id" class="panel">
-      <div class="panel-title">{{ evaluation.object_id }} · 对象证据评估</div>
+      <div class="panel-title">{{ objectLabel(evaluation.object_id) }}诊断</div>
       <el-tag :type="evaluationStatusType(evaluation.evaluation_status)">{{ evaluationStatusText(evaluation.evaluation_status) }}</el-tag>
-      <span> · 对象结论 {{ evaluation.diagnosis_conclusion }}</span>
-      <p v-if="evaluation.reason">{{ evaluation.reason }}</p>
+      <span> · {{ getDiagnosisView(evaluation).text }}</span>
+      <p v-if="evaluation.reason">{{ reasonLabel(evaluation.reason) }}</p>
       <el-descriptions :column="2" border size="small">
-        <el-descriptions-item label="正常证据质量">{{ percent(evaluation.fusion?.normal_mass) }}</el-descriptions-item>
-        <el-descriptions-item label="异常证据质量">{{ percent(evaluation.fusion?.anomaly_mass) }}</el-descriptions-item>
-        <el-descriptions-item label="未知质量">{{ percent(evaluation.fusion?.ignorance_mass) }}</el-descriptions-item>
-        <el-descriptions-item label="冲突">{{ fmt(evaluation.fusion?.conflict) }}</el-descriptions-item>
+        <el-descriptions-item label="正常支持度">{{ percent(evaluation.fusion?.normal_mass) }}</el-descriptions-item>
+        <el-descriptions-item label="异常支持度">{{ percent(evaluation.fusion?.anomaly_mass) }}</el-descriptions-item>
+        <el-descriptions-item label="信息不足">{{ percent(evaluation.fusion?.ignorance_mass) }}</el-descriptions-item>
+        <el-descriptions-item label="方法分歧">{{ fmt(evaluation.fusion?.conflict) }}</el-descriptions-item>
       </el-descriptions>
-      <h4>依赖分组</h4>
+      <h4>分析方法</h4>
       <p v-if="!evaluation.fusion?.groups?.length">没有可融合的有效证据。</p>
       <ul v-else>
-        <li v-for="(group, index) in evaluation.fusion.groups" :key="index">{{ group.evidence_ids.join(' / ') }} · {{ group.dependencies.join(' / ') }}</li>
+        <li v-for="(group, index) in evaluation.fusion.groups" :key="index">{{ evidenceGroupLabel(group, evaluation.object_id) }}</li>
       </ul>
-      <p class="hint">共享原始信号、分解或包络后端的证据按依赖关系分组，不按方法数量重复投票。</p>
+      <p class="hint">共享信号的方法不重复计票。</p>
     </section>
 
     <section class="panel">
       <div class="panel-title">时域原始指标</div>
       <el-descriptions :column="2" border size="small">
-        <el-descriptions-item label="RMS">{{ fmt(result.time_features?.rms) }}</el-descriptions-item>
+        <el-descriptions-item label="均方根">{{ fmt(result.time_features?.rms) }}</el-descriptions-item>
         <el-descriptions-item label="峭度">{{ fmt(result.time_features?.kurtosis) }}</el-descriptions-item>
         <el-descriptions-item label="峰值因子">{{ fmt(result.time_features?.crest_factor) }}</el-descriptions-item>
-        <el-descriptions-item label="RMS MAD-Z">{{ fmt(result.time_features?.rms_mad_z) }}</el-descriptions-item>
+        <el-descriptions-item label="均方根基线偏移">{{ fmt(result.time_features?.rms_mad_z) }}</el-descriptions-item>
       </el-descriptions>
-      <p class="hint">原始统计读数本身不构成额外独立投票。</p>
     </section>
 
     <section class="panel wide">
@@ -41,7 +40,7 @@
         <details v-if="row.rules.length" class="rule-details">
           <summary>查看判定依据（{{ row.rules.length }} 条）</summary>
           <p v-for="(rule, index) in row.rules" :key="index">
-            {{ rule.metric }}.{{ rule.field }}：当前 {{ fmt(rule.value) }}；阈值 {{ rule.direction === 'above' ? '>' : '<' }} {{ fmt(rule.threshold) }}；
+            {{ metricLabel(rule.metric, rule.field) }}：当前 {{ fmt(rule.value) }}；阈值 {{ rule.direction === 'above' ? '>' : '<' }} {{ fmt(rule.threshold) }}；
             {{ rule.evaluable === false ? '不可评估' : rule.warning ? '触发' : '未触发' }}
           </p>
         </details>
@@ -52,21 +51,20 @@
       <PlanetaryResult :result="gear" />
     </section>
     <section class="panel wide" v-if="result.recommendation">
-      <div class="panel-title">诊断建议</div><p>{{ result.recommendation }}</p>
+      <div class="panel-title">诊断建议</div><p>{{ diagnosticText(result.recommendation) }}</p>
     </section>
   </div>
 </template>
 <script setup>
 import { computed } from 'vue'
 import PlanetaryResult from './PlanetaryResult.vue'
-import { fmt, percent, evaluationStatusType, evaluationStatusText } from '../../utils/researchDisplay'
+import { fmt, percent, evaluationStatusType, evaluationStatusText, objectLabel, methodLabel, metricLabel, reasonLabel, diagnosticText, evidenceGroupLabel } from '../../utils/researchDisplay'
 import { getDiagnosisView } from '../../utils/diagnosisStatus'
-import { bearingReasonText } from '../../utils/bearingDiagnosis'
 const props = defineProps({ result: { type: Object, required: true } })
 const methodRows = computed(() => ['bearing_results', 'gear_results'].flatMap(kind =>
   Object.entries(props.result[kind] || {}).map(([method, local]) => ({
-    key: `${kind}:${method}`, method, view: getDiagnosisView(local),
-    reason: local?.error || (local?.reason || local?.fallback_reason ? bearingReasonText(local.reason || local.fallback_reason) : ''),
+    key: `${kind}:${method}`, method: methodLabel(method), view: getDiagnosisView(local),
+    reason: reasonLabel(local?.error || local?.reason || local?.fallback_reason),
     rules: Object.values(local?.evaluation?.indicators || {}).flatMap(indicator =>
       indicator?.rule_evaluations || (indicator?.threshold != null && indicator?.metric ? [indicator] : [])),
   }))))
