@@ -18,6 +18,7 @@ from app.algorithms.order import (
 from . import router, prepare_signal, _get_channel_name, _load_channel_waveform
 from app.services.diagnosis.signal_utils import denoise_signal, DenoisingError
 from app.services.diagnosis import DiagnosisEngine
+from app.services.diagnosis.domain import DiagnosisKey
 from .channel_parameters import bearing_config_for_channel, speed_parameters_for_channel
 from .errors import denoising_http_error
 import logging
@@ -72,6 +73,7 @@ async def get_channel_order(
         engine = DiagnosisEngine(
             bearing_params=bearing_config_for_channel(getattr(device, "bearing_params", None), channel),
             gear_teeth=bearing_config_for_channel(getattr(device, "gear_teeth", None), channel),
+            diagnosis_key=DiagnosisKey(device_id, batch_index, channel, denoise),
         )
         configured_order = engine.profile["analysis"]["order_parameters"]
         freq_min = configured_order["search"]["low_hz"] if freq_min is None else freq_min
