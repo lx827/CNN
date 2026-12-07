@@ -80,6 +80,10 @@ mechanics:
 analysis:
   bearing_method: envelope
   gear_method: advanced
+  order_parameters:
+    search:
+      low_hz: 1.0
+      high_hz: 100.0
   objects:
   - bearing
   - gear
