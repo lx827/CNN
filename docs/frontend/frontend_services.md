@@ -23,9 +23,11 @@
 |------|---------|------|
 | `useDashboard.js` | Dashboard | 总览拉取(推送/轮询共享串行刷新)、状态统计、仪表盘/饼图 |
 | `useMonitor.js` | Monitor | 最新数据拉取、传感器状态、真实边端与采样率选择、远程采集任务提交与状态轮询、时域/频域图 |
-| `useSettings.js` | Settings | 设备/配置/阈值加载与保存、YAML 来源选择与合并字段预览、通道机械参数加载及同步、元数据保留与切源隔离 |
-| `useResearchDiagnosis.js` | ResearchDiagnosis | 三模式分析运行、结果行派生、包络评估状态、路由联动 |
+| `useSettings.js` | Settings | 实际设备/配置/阈值加载与保存、YAML 来源选择与合并字段预览、通道轴速比显示、仅轴承几何同步、元数据保留与切源隔离 |
+| `useResearchDiagnosis.js` | ResearchDiagnosis | 按批次真实通道选择、三模式分析与独立神经识别、实际机械配置展示、电机参考转频与轴速倍率、路由联动及丢弃过期结果 |
 | `useDataView.js` | DataView | 按实际 channels 选择批次通道、七类频谱按需计算、结构化包络图、轴承/齿轮特征频率标注、删除/原批复跑/文件选段重诊 |
+
+高级诊断 `currentMechanics/currentSpeedRatio` 来自设备配置接口的 `resolved_channels`，`currentChannels` 优先采用批次 `channels`，不以固定三路或四路代替实存通道。`ResearchToolbar` 接收 `neuralMethodGroup/currentSpeedRatio`，已知输入为电机参考 Hz；`SingleResultPanels` 的 neural 分支复用真实神经识别组件。`EnsembleResultPanels` 保留不可评估状态，并展开后端规则的 metric/field/value/direction/threshold。
 
 ---
 

@@ -176,6 +176,12 @@ await reanalyzeBatch('WTG-001', 1);
 
 `getDiagnosisProfiles()` 获取 `/api/devices/diagnosis-profiles` 的完整解析来源列表。设置页机械参数卡接收 `diagnosisProfiles/selectedProfile/savedProfileLabel`，发送 `profile-change/load-profile`：两者均重建目标来源的机械参数与速度比并移除旧来源校准标识；表单展示继承字段，保存时只写入与来源不同的明确覆盖。来源选择保存于 `bearing_params.diagnosis_profile`，空值使用共用 YAML 与手工参数。保留采集采样率与通道非表单元数据；变更后提示重新诊断，综合结果显示其配置来源。
 
+2026-12-07：设备配置读回包含按实际设备通道数解析的 `resolved_channels`（轴承、齿轮、来源及对象）。设置页加载实际设备，显示各测点轴速与电机轴速之比；“同步轴承几何”仅同步 n/d/D/alpha，各轴齿数、速度比及校准信息分别保留。CQU 四通道与其他三通道设备均按设备配置渲染。
+
+高级诊断按所选批次的真实 `channels` 选择测点，支持仅存 CH4 等非连续集合，路由参数不被设备初始化覆盖。页面在运行前显示实际来源、几何、齿数及轴速比。已知电机转频字段用 `reference_rot_freq_hz` 发送，批次提供 `motor_rpm` 时预填为 rpm/60，由后端换算到所选轴一次；机械组合 POST 按该倍率换算为其要求的所选轴 `rot_freq_hz`。神经网络在单方法菜单中为独立选项 `neural`，读取真实模型结果，以 `NeuralPrediction` 展示，调用不传机械去噪参数。切换设备、批次、测点或方法后不展示旧请求的迟到结果。
+
+阶次谱搜索上下界留空时不发送 `freq_min/freq_max`，继承来源配置；有真实采集转速时后端优先使用。前端不再把某测点轴速自动 POST 为整批参考速度。全方法结果区展示各方法不可判定理由及实际规则值/阈值；健康分为扣分汇总，状态由有效证据严重度判定，不能解释为正常概率。
+
 **文件路径**：`src/api/devices.js`（原 `api/device.js`，2026-11 更名）
 
 | 函数名 | 参数 | 返回值 | 后端 URL | 调用组件 |
