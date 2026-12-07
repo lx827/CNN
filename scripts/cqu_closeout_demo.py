@@ -3,6 +3,7 @@
 import argparse
 import json
 import hashlib
+import os
 import sys
 from pathlib import Path
 
@@ -164,10 +165,13 @@ def main():
     cfg = physical_config(cfg)
     if args.limit is not None:
         cfg["limit_records"] = args.limit
-    bundle = args.bundle or ROOT / cfg["bundle"]
+    bundle = (args.bundle or ROOT / cfg["bundle"]).resolve()
     if args.prepare:
         prepare(args.prepare, cfg, bundle)
     if args.register:
+        # CLI 与 CNN.service 使用同一服务工作目录，避免相对 SQLite URL
+        # 因调用位置不同而静默创建另一份数据库。
+        os.chdir(ROOT / "server")
         register(bundle, cfg, args.refresh_diagnostics)
 
 
