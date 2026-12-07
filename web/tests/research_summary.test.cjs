@@ -14,20 +14,25 @@ async function loadResearch(overrides = {}) {
   const { buildCompositeRequest } = await import('../src/utils/compositeResearch.js')
   const { formatErrorMessage } = await import('../src/utils/errorMessage.js')
   const noop = () => {}
+  const watched = []
   const context = {
     ref: value => ({ value }),
     computed: getter => ({ get value() { return getter() } }),
-    watch: noop, onMounted: noop,
+    watch: (source, callback) => watched.push(callback), onMounted: noop,
     useRoute: () => ({ query: {} }), useRouter: () => ({ push: noop }),
     ElMessage: { error: noop, warning: noop },
     buildCompositeRequest, formatErrorMessage,
+    getDeviceConfig: async () => ({ data: { resolved_channels: { 3: { bearing_params: { reference_speed_ratio: 2 } } } } }),
     ...overrides,
   }
   const source = stripModules(readFileSync(path.join(frontendRoot, 'src/composables/useResearchDiagnosis.js'), 'utf8'))
     + '\nglobalThis.createResearch = useResearchDiagnosis;'
   vm.runInNewContext(source, context)
   const state = context.createResearch()
+  state.devices.value = [{ device_id: 'D1', channel_count: 3, batches: [{ batch_index: 2, channels: [1, 2, 3] }] }]
   state.selectedDeviceId.value = 'D1'
+  watched[0]()
+  await new Promise(resolve => setImmediate(resolve))
   state.selectedBatchIndex.value = 2
   state.selectedChannel.value = 3
   return state
@@ -52,7 +57,7 @@ test('Research全方法与复合流程使用独立请求，保留领域响应与
   composite.denoise.value = 'vmd'
   await composite.runAnalysis()
   assert.deepEqual(plain(requests[1]), ['composite', 'D1', 2, 3, {
-    method: 'composite_cvs_med_msb', options: {}, rot_freq_hz: 2, alignment,
+    method: 'composite_cvs_med_msb', options: {}, rot_freq_hz: 4, alignment,
   }])
   assert.equal(composite.result.value, domain)
   assert.equal(composite.loading.value, false)
@@ -62,7 +67,7 @@ async function loadResearchWithMetadata(requests, domain, errors = []) {
   const mounted = []
   const state = await loadResearch({
     onMounted: callback => mounted.push(callback),
-    getAllDeviceData: async () => ({ data: [] }),
+    getAllDeviceData: async () => ({ data: [{ device_id: 'D1', channel_count: 3, batches: [{ batch_index: 2, channels: [1, 2, 3] }] }] }),
     getMethodInfo: async () => ({ data: { composite_cvs_med_msb: { category: 'composite' } } }),
     runCompositeResearch: async (...args) => { requests.push(['composite', ...args]); return { data: domain } },
     ElMessage: { error: message => errors.push(message), warning: message => errors.push(message) },

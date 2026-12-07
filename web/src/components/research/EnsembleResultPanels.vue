@@ -38,6 +38,13 @@
         <el-tag :type="row.view.tagType" size="small">{{ row.view.text }}</el-tag>
         <span>健康度 {{ row.view.scoreText }}</span>
         <span class="hint">{{ row.reason || '—' }}</span>
+        <details v-if="row.rules.length" class="rule-details">
+          <summary>查看判定依据（{{ row.rules.length }} 条）</summary>
+          <p v-for="(rule, index) in row.rules" :key="index">
+            {{ rule.metric }}.{{ rule.field }}：当前 {{ fmt(rule.value) }}；阈值 {{ rule.direction === 'above' ? '>' : '<' }} {{ fmt(rule.threshold) }}；
+            {{ rule.evaluable === false ? '不可评估' : rule.warning ? '触发' : '未触发' }}
+          </p>
+        </details>
       </div>
     </section>
 
@@ -54,11 +61,14 @@ import { computed } from 'vue'
 import PlanetaryResult from './PlanetaryResult.vue'
 import { fmt, percent, evaluationStatusType, evaluationStatusText } from '../../utils/researchDisplay'
 import { getDiagnosisView } from '../../utils/diagnosisStatus'
+import { bearingReasonText } from '../../utils/bearingDiagnosis'
 const props = defineProps({ result: { type: Object, required: true } })
 const methodRows = computed(() => ['bearing_results', 'gear_results'].flatMap(kind =>
   Object.entries(props.result[kind] || {}).map(([method, local]) => ({
     key: `${kind}:${method}`, method, view: getDiagnosisView(local),
-    reason: local?.reason || local?.error,
+    reason: local?.error || (local?.reason || local?.fallback_reason ? bearingReasonText(local.reason || local.fallback_reason) : ''),
+    rules: Object.values(local?.evaluation?.indicators || {}).flatMap(indicator =>
+      indicator?.rule_evaluations || (indicator?.threshold != null && indicator?.metric ? [indicator] : [])),
   }))))
 const planetaryResults = computed(() => Object.fromEntries(Object.entries(props.result.gear_results || {}).filter(([, local]) => local?.is_planetary)))
 </script>
@@ -91,6 +101,8 @@ h4 { font-size: 13px; font-weight: 600; color: var(--text-primary); margin: 14px
   border-radius: var(--radius-md);
 }
 .method-row strong { color: var(--text-primary); }
+.rule-details { flex-basis: 100%; font-size: 13px; }
+.rule-details p { margin: 6px 0; }
 .panel :deep(.el-descriptions__body) { font-variant-numeric: tabular-nums; }
 @media (max-width: 1100px) { .grid { grid-template-columns: 1fr; } }
 </style>

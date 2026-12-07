@@ -8,6 +8,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
 import { getAllDeviceData } from '../api/data'
+import { getDeviceConfig } from '../api/devices'
 import { getMethodInfo, getChannelMethodAnalysis, getChannelResearchAnalysis, runCompositeResearch } from '../api/diagnosis'
 import { buildCompositeRequest } from '../utils/compositeResearch'
 import { formatErrorMessage } from '../utils/errorMessage'
@@ -37,18 +38,23 @@ export function useResearchDiagnosis() {
   const loading = ref(false)
   const result = ref(null)
   const methodInfoData = ref({})
+  const deviceConfig = ref(null)
 
   const currentDevice = computed(() => devices.value.find(d => d.device_id === selectedDeviceId.value))
   const currentBatches = computed(() => currentDevice.value?.batches || [])
+  const currentBatch = computed(() => currentBatches.value.find(batch => batch.batch_index === selectedBatchIndex.value))
   const currentChannels = computed(() => {
-    const count = currentDevice.value?.channel_count || 3
     const names = currentDevice.value?.channel_names || {}
-    return Array.from({ length: count }, (_, i) => ({
-      value: i + 1,
-      label: names[String(i + 1)] || `通道 ${i + 1}`,
+    const channels = currentBatch.value?.channels
+      ?? Array.from({ length: currentBatch.value?.channel_count ?? currentDevice.value?.channel_count ?? 0 }, (_, i) => i + 1)
+    return channels.map(channel => ({
+      value: channel,
+      label: names[String(channel)] || `通道 ${channel}`,
     }))
   })
-  const canRun = computed(() => selectedDeviceId.value && selectedBatchIndex.value != null && selectedChannel.value)
+  const currentMechanics = computed(() => deviceConfig.value?.resolved_channels?.[String(selectedChannel.value)] || null)
+  const currentSpeedRatio = computed(() => currentMechanics.value?.bearing_params?.reference_speed_ratio ?? currentMechanics.value?.gear_teeth?.reference_speed_ratio ?? null)
+  const canRun = computed(() => !loading.value && selectedDeviceId.value && selectedBatchIndex.value != null && currentChannels.value.some(channel => channel.value === selectedChannel.value))
 
   // 方法分组
   const bearingMethodGroup = computed(() =>
@@ -66,6 +72,8 @@ export function useResearchDiagnosis() {
   )
 
   const selectedMethodInfo = computed(() => methodInfoData.value[selectedMethod.value] || null)
+  const neuralMethodGroup = computed(() => Object.entries(methodInfoData.value)
+    .filter(([, method]) => method.category === 'neural').map(([key, method]) => ({ key, label: method.label })))
   const methodCategoryTag = computed(() => {
     const cat = selectedMethodInfo.value?.category
     if (cat === 'bearing') return 'primary'
@@ -74,11 +82,33 @@ export function useResearchDiagnosis() {
     return 'info'
   })
 
+  const loadDeviceConfig = async () => {
+    const deviceId = selectedDeviceId.value
+    deviceConfig.value = null
+    if (!deviceId) return
+    try {
+      const response = await getDeviceConfig(deviceId)
+      if (deviceId === selectedDeviceId.value) deviceConfig.value = response.data
+    } catch (error) {
+      if (deviceId === selectedDeviceId.value) ElMessage.error(formatErrorMessage(error, '机械参数加载失败'))
+    }
+  }
   watch(selectedDeviceId, () => {
     selectedBatchIndex.value = currentBatches.value[0]?.batch_index ?? null
-    selectedChannel.value = currentChannels.value[0]?.value ?? 1
+    selectedChannel.value = currentChannels.value[0]?.value ?? null
+    rotFrequency.value = currentBatch.value?.motor_rpm > 0 ? currentBatch.value.motor_rpm / 60 : null
     result.value = null
-  })
+    loadDeviceConfig()
+  }, { flush: 'sync' })
+
+  watch(selectedBatchIndex, () => {
+    if (!currentChannels.value.some(channel => channel.value === selectedChannel.value)) {
+      selectedChannel.value = currentChannels.value[0]?.value ?? null
+    }
+    rotFrequency.value = currentBatch.value?.motor_rpm > 0 ? currentBatch.value.motor_rpm / 60 : null
+    result.value = null
+  }, { flush: 'sync' })
+  watch([selectedChannel, selectedMethod, denoise, profile, rotFrequency, targetFault, combFrequencies, combIsStable, compositeAlignment], () => { result.value = null })
 
   watch(runMode, () => { result.value = null })
 
@@ -89,7 +119,7 @@ export function useResearchDiagnosis() {
     const qDevice = route.query.device_id
     const qBatch = route.query.batch_index
     const qChannel = route.query.channel
-    if (qDevice && devices.value.length > 0) {
+    if (qDevice && devices.value.some(device => device.device_id === qDevice)) {
       selectedDeviceId.value = qDevice
       const dev = devices.value.find(d => d.device_id === qDevice)
       if (dev) {
@@ -99,8 +129,7 @@ export function useResearchDiagnosis() {
         }
         if (qChannel) {
           const ch = parseInt(qChannel)
-          const count = dev.channel_count || 3
-          if (ch >= 1 && ch <= count) {
+          if (currentChannels.value.some(channel => channel.value === ch)) {
             selectedChannel.value = ch
           }
         }
@@ -123,31 +152,39 @@ export function useResearchDiagnosis() {
     if (!canRun.value) return
     const comb = combFrequencies.value.trim()
       ? combFrequencies.value.split(/[,，\s]+/).filter(Boolean).map(Number) : []
-    if (comb.some(value => !Number.isFinite(value) || value <= 0)) {
+    if (!(runMode.value === 'single' && selectedMethod.value === 'neural') && comb.some(value => !Number.isFinite(value) || value <= 0)) {
       ElMessage.warning('梳状频率必须是正数，单位 Hz；多个频率用逗号分隔')
       return
     }
     const methodOptions = {
       denoise: denoise.value, target_fault: targetFault.value || undefined,
       comb_frequencies_hz: comb, comb_is_stable: combIsStable.value,
-      rot_freq_hz: rotFrequency.value || undefined,
+      reference_rot_freq_hz: rotFrequency.value || undefined,
     }
     loading.value = true
     result.value = null
+    const requestContext = () => [selectedDeviceId.value, selectedBatchIndex.value, selectedChannel.value, runMode.value, selectedMethod.value, denoise.value, profile.value, rotFrequency.value, targetFault.value, combFrequencies.value, combIsStable.value, compositeAlignment.value]
+    const context = requestContext()
+    const acceptResult = value => {
+      const current = requestContext()
+      if (context.every((entry, index) => entry === current[index])) result.value = value
+    }
     try {
       if (runMode.value === 'single' && selectedMethodInfo.value?.category === 'composite') {
-        const body = buildCompositeRequest(selectedMethod.value, rotFrequency.value, compositeAlignment.value)
+        const shaftFrequency = rotFrequency.value > 0 && currentSpeedRatio.value > 0
+          ? rotFrequency.value * currentSpeedRatio.value : null
+        const body = buildCompositeRequest(selectedMethod.value, shaftFrequency, compositeAlignment.value)
         const res = await runCompositeResearch(selectedDeviceId.value, selectedBatchIndex.value, selectedChannel.value, body)
-        result.value = res.data
+        acceptResult(res.data)
       } else if (runMode.value === 'single') {
         const res = await getChannelMethodAnalysis(
           selectedDeviceId.value,
           selectedBatchIndex.value,
           selectedChannel.value,
           selectedMethod.value,
-          methodOptions,
+          selectedMethod.value === 'neural' ? {} : methodOptions,
         )
-        result.value = res.data
+        acceptResult(res.data)
       } else if (runMode.value === 'all') {
         const res = await getChannelMethodAnalysis(
           selectedDeviceId.value,
@@ -156,7 +193,7 @@ export function useResearchDiagnosis() {
           'all',
           methodOptions,
         )
-        result.value = res.data
+        acceptResult(res.data)
       } else if (runMode.value === 'ensemble') {
         const res = await getChannelResearchAnalysis(
           selectedDeviceId.value,
@@ -164,7 +201,7 @@ export function useResearchDiagnosis() {
           selectedChannel.value,
           { ...methodOptions, profile: profile.value },
         )
-        result.value = res.data
+        acceptResult(res.data)
       }
     } catch (error) {
       ElMessage.error(formatErrorMessage(error, '诊断失败'))
@@ -203,12 +240,14 @@ export function useResearchDiagnosis() {
     loading,
     result,
     currentBatches,
+    currentBatch, currentMechanics, currentSpeedRatio,
     currentChannels,
     canRun,
     bearingMethodGroup,
     gearMethodGroup,
     planetaryMethodGroup,
     compositeMethodGroup,
+    neuralMethodGroup,
     selectedMethodInfo,
     methodCategoryTag,
     runAnalysis,

@@ -46,6 +46,11 @@
           :label="channelNames[i] || `通道${i}`"
           :name="String(i)"
         >
+          <el-form-item label="测点轴速 / 电机轴速">
+            <el-input-number v-model="form.bearing_params[String(i)].reference_speed_ratio" :min="0.001" :precision="3" controls-position="right"
+              @change="value => form.gear_teeth[String(i)].reference_speed_ratio = value" />
+            <el-text type="info" size="small">用于将电机参考转频换算到当前测点轴</el-text>
+          </el-form-item>
           <el-divider content-position="left">齿轮参数</el-divider>
           <el-form-item label="齿轮结构">
             <el-select v-model="form.gear_teeth[String(i)].gear_type">
@@ -166,7 +171,7 @@
         <el-button @click="$emit('reset')">重置</el-button>
         <el-button type="warning" @click="$emit('sync')">
           <el-icon><CopyDocument /></el-icon>
-          一键同步到所有通道
+          仅同步轴承几何到所有通道
         </el-button>
       </el-form-item>
     </el-form>

@@ -27,7 +27,6 @@ import {
   getChannelAnalyze,
   getChannelFullAnalysis,
   getChannelDiagnosis,
-  updateBatchDiagnosis,
   reanalyzeBatch,
   reanalyzeAllDevice
 } from '../api/diagnosis'
@@ -203,8 +202,8 @@ export function useDataView() {
   const stftNoverlap = ref(256)
 
   // 阶次追踪参数
-  const orderFreqMin = ref(10)
-  const orderFreqMax = ref(100)
+  const orderFreqMin = ref(null)
+  const orderFreqMax = ref(null)
   const orderSamplesPerRev = ref(1024)
 
   // 倒谱分析参数
@@ -845,25 +844,6 @@ export function useDataView() {
 
       orderData.value = d
       computedOrder.value = true
-
-      // 如果实时计算的转频与数据库历史值差异较大，写回数据库覆盖
-      const batchRotFreq = selectedBatch.value?.rot_freq
-      if (d.rot_freq != null && Math.abs(d.rot_freq - (batchRotFreq || 0)) > 0.1) {
-        try {
-          await updateBatchDiagnosis(
-            selectedDevice.value.device_id,
-            selectedBatch.value.batch_index,
-            {
-              rot_freq: d.rot_freq,
-            }
-          )
-          // 同步更新本地数据，避免刷新前显示不一致
-          selectedBatch.value.rot_freq = d.rot_freq
-          ElMessage.success('诊断转频已更新为实时计算值')
-        } catch (err) {
-          console.error('更新诊断数据失败:', err)
-        }
-      }
 
       // category 轴的 markLine xAxis 是索引而非数值，需换算
       const orderStep = d.orders[1] - d.orders[0]

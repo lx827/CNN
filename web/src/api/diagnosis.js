@@ -6,6 +6,7 @@ import request from '../utils/request'
 
 const advancedBearingParams = config => ({
   ...(config.rot_freq_hz > 0 ? { rot_freq_hz: config.rot_freq_hz } : {}),
+  ...(config.reference_rot_freq_hz > 0 ? { reference_rot_freq_hz: config.reference_rot_freq_hz } : {}),
   ...(config.target_fault ? { target_fault: config.target_fault } : {}),
   ...(config.target_frequency_hz > 0 ? { target_frequency_hz: config.target_frequency_hz } : {}),
   ...(config.period_samples > 0 ? { period_samples: config.period_samples } : {}),

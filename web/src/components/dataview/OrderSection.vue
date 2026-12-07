@@ -8,6 +8,7 @@
             <el-text type="info" size="small">转频范围</el-text>
             <el-input-number
               v-model="orderFreqMin"
+              placeholder="来源默认"
               :min="1"
               :max="500"
               :step="5"
@@ -18,6 +19,7 @@
             <el-text type="info" size="small">~</el-text>
             <el-input-number
               v-model="orderFreqMax"
+              placeholder="来源默认"
               :min="1"
               :max="500"
               :step="5"
@@ -25,7 +27,7 @@
               style="width: 90px"
               controls-position="right"
             />
-            <el-text type="info" size="small">Hz</el-text>
+            <el-text type="info" size="small">Hz（留空使用来源范围；有采集转速时优先使用）</el-text>
             <el-text type="info" size="small" style="margin-left: 4px">每转采样</el-text>
             <el-input-number
               v-model="orderSamplesPerRev"
@@ -52,7 +54,7 @@
       </div>
       <div v-if="computedOrder && orderData" class="order-info">
         <el-tag type="success" size="small" effect="plain">
-          估计转速 {{ orderData.rot_rpm }} RPM（转频 {{ orderData.rot_freq }} Hz）
+          测点轴转速 {{ orderData.rot_rpm }} RPM（转频 {{ orderData.rot_freq }} Hz）
         </el-tag>
         <el-tag type="info" size="small" effect="plain" style="margin-left: 8px;">
           每转 {{ orderData.samples_per_rev }} 点
@@ -79,8 +81,8 @@ defineProps({
   orderOption: { type: Object, default: null },
 })
 
-const orderFreqMin = defineModel('orderFreqMin', { type: Number, default: 10 })
-const orderFreqMax = defineModel('orderFreqMax', { type: Number, default: 100 })
+const orderFreqMin = defineModel('orderFreqMin', { type: Number, default: null })
+const orderFreqMax = defineModel('orderFreqMax', { type: Number, default: null })
 const orderSamplesPerRev = defineModel('orderSamplesPerRev', { type: Number, default: 1024 })
 
 defineEmits(['compute', 'clear'])

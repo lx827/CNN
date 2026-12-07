@@ -52,7 +52,7 @@ const mechanicalForm = (config, count, profile) => {
   const oldBearing = ['n', 'd', 'D', 'alpha'].some(key => key in bearing)
   const oldGear = ['input', 'output', 'sun', 'ring'].some(key => key in gear)
   const result = profileMechanicalForm(profile, count)
-  result.bearing_params = { ...result.bearing_params, ...clone(bearing), diagnosis_profile: bearing.diagnosis_profile || '' }
+  result.bearing_params = { ...result.bearing_params, ...clone(bearing), diagnosis_profile: bearing.diagnosis_profile || gear.diagnosis_profile || profile?.id || '' }
   result.gear_teeth = { ...result.gear_teeth, ...clone(gear) }
   const inherited = profileMechanicalForm(profile, count)
   for (let i = 1; i <= count; i++) {
@@ -80,11 +80,13 @@ export function useSettings() {
     ...channelParams(3), compression_enabled: true, downsample_ratio: 8,
   })
   watch(() => form.value.channel_count, count => {
+    const inherited = profileMechanicalForm(selectedProfile.value, count)
     for (let i = 1; i <= count; i++) {
       const ch = String(i)
-      if (!form.value.gear_teeth[ch]) form.value.gear_teeth[ch] = mechanicalGearForm({})
-      if (!form.value.bearing_params[ch]) form.value.bearing_params[ch] = emptyBearing()
+      if (!form.value.gear_teeth[ch]) form.value.gear_teeth[ch] = inherited.gear_teeth[ch]
+      if (!form.value.bearing_params[ch]) form.value.bearing_params[ch] = inherited.bearing_params[ch]
     }
+    if (Number(activeMechanicalChannel.value) > count) activeMechanicalChannel.value = '1'
   })
   const selectedProfile = computed(() => diagnosisProfiles.value.find(profile => profile.id === form.value.bearing_params.diagnosis_profile) || null)
   const savedProfileLabel = computed(() => diagnosisProfiles.value.find(profile => profile.id === savedProfileId.value)?.label || '共用 YAML + 设备手工参数')
@@ -101,6 +103,9 @@ export function useSettings() {
   const loadDevices = async () => {
     const res = await getDevices()
     deviceList.value = (res.data || []).map(device => ({ device_id: device.device_id, name: device.name || device.device_id }))
+    if (deviceList.value.length && !deviceList.value.some(device => device.device_id === form.value.device_id)) {
+      form.value.device_id = deviceList.value[0].device_id
+    }
   }
   const loadProfiles = async () => {
     try {
@@ -204,10 +209,11 @@ export function useSettings() {
     for (let i = 1; i <= form.value.channel_count; i++) {
       const channel = String(i)
       if (channel === source) continue
-      form.value.gear_teeth[channel] = clone(form.value.gear_teeth[source])
-      form.value.bearing_params[channel] = clone(form.value.bearing_params[source])
+      for (const key of ['n', 'd', 'D', 'alpha']) {
+        form.value.bearing_params[channel][key] = form.value.bearing_params[source][key]
+      }
     }
-    ElMessage.success(`已将 ${channelNames.value[source] || '通道' + source} 的机械参数同步到所有通道`)
+    ElMessage.success(`已同步 ${channelNames.value[source] || '通道' + source} 的轴承几何；各测点齿轮、轴速比和校准配置保持独立`)
   }
   const onSaveThresholds = async () => {
     for (const [key, item] of Object.entries(thresholdItems)) {

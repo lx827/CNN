@@ -175,6 +175,7 @@ test('DataView和研究页实际失败分支显示422方法及原因', async () 
   assert.match(messages[0], /vmd.*maximum_iterations_reached/)
   assert.equal(view.computedEnvelope.value, false)
   const { state } = await loadResearch({ ...extra, getChannelMethodAnalysis: reject })
+  state.devices.value = [{ device_id: 'D1', channel_count: 1, batches: [{ batch_index: 1, channels: [1] }] }]
   state.selectedDeviceId.value = 'D1'
   state.selectedBatchIndex.value = 1
   state.selectedChannel.value = 1
@@ -297,6 +298,7 @@ test('研究页将显式MCKD目标、CPW稳定性和已知转频传给实际请�
     getChannelMethodAnalysis: async (...args) => { requests.push(args); return { data: scScohResult() } },
     getChannelResearchAnalysis: async (...args) => { requests.push(args); return { data: {} } },
   })
+  state.devices.value = [{ device_id: 'D1', channel_count: 1, batches: [{ batch_index: 1, channels: [1] }] }]
   state.selectedDeviceId.value = 'D1'
   state.selectedBatchIndex.value = 1
   state.selectedChannel.value = 1
@@ -308,7 +310,7 @@ test('研究页将显式MCKD目标、CPW稳定性和已知转频传给实际请�
   await state.runAnalysis()
   assert.equal(requests[0][3], 'mckd')
   assert.deepEqual(plain(requests[0][4]), {
-    denoise: 'none', target_fault: 'BPFI', comb_frequencies_hz: [25, 50], comb_is_stable: true, rot_freq_hz: 25,
+    denoise: 'none', target_fault: 'BPFI', comb_frequencies_hz: [25, 50], comb_is_stable: true, reference_rot_freq_hz: 25,
   })
   state.runMode.value = 'ensemble'
   await state.runAnalysis()

@@ -1,5 +1,6 @@
 <template>
   <div class="result-grid">
+    <NeuralPrediction v-if="selectedMethodInfo?.category === 'neural'" class="wide" :result="result.neural_prediction" />
     <CompositeResult v-if="selectedMethodInfo?.category === 'composite'" class="wide" :result="result" />
     <CalibrationEvidence v-if="result.calibration" class="wide" :result="result" />
     <!-- 轴承方法 -->
@@ -100,6 +101,7 @@ import { computed } from 'vue'
 import PlanetaryResult from './PlanetaryResult.vue'
 import CalibrationEvidence from '../CalibrationEvidence.vue'
 import CompositeResult from './CompositeResult.vue'
+import NeuralPrediction from '../NeuralPrediction.vue'
 import { fmt, evaluationStatusType, evaluationStatusText, rawIndicatorView } from '../../utils/researchDisplay'
 import { bearingEvaluationEntries, scScohEntries, bearingReasonText } from '../../utils/bearingDiagnosis'
 const props = defineProps({

@@ -9,6 +9,7 @@ from app.database import get_db
 from app.models import Device, Diagnosis
 from app.core.diagnosis_profiles import load_profile, list_profiles
 from app.services.diagnosis_store import summary_state
+from app.services.diagnosis.configuration import parameters_for_channel, resolve_configuration
 
 router = APIRouter()
 
@@ -80,6 +81,21 @@ def get_device_config(device_id: str, db: Session = Depends(get_db)):
     if not device:
         raise HTTPException(status_code=404, detail="设备不存在")
 
+    resolved_channels = {}
+    for channel in range(1, device.channel_count + 1):
+        profile, bearing, gear = resolve_configuration(
+            bearing_params=parameters_for_channel(device.bearing_params, channel),
+            gear_teeth=parameters_for_channel(device.gear_teeth, channel),
+            channel=channel,
+        )
+        resolved_channels[str(channel)] = {
+            "profile": profile.get("id"),
+            "bearing_params": bearing,
+            "gear_teeth": gear,
+            "objects": profile["analysis"]["objects"],
+        }
+    selected_profile = (device.bearing_params or {}).get("diagnosis_profile") or (device.gear_teeth or {}).get("diagnosis_profile")
+
     return {
         "code": 200,
         "data": {
@@ -92,7 +108,8 @@ def get_device_config(device_id: str, db: Session = Depends(get_db)):
             "channel_names": device.channel_names,
             "gear_teeth": device.gear_teeth,
             "bearing_params": device.bearing_params,
-            "resolved_diagnosis_profile": load_profile(device.bearing_params["diagnosis_profile"]) if (device.bearing_params or {}).get("diagnosis_profile") else None,
+            "resolved_diagnosis_profile": load_profile(selected_profile) if selected_profile else None,
+            "resolved_channels": resolved_channels,
             "compression_enabled": device.compression_enabled,
             "downsample_ratio": device.downsample_ratio,
         },

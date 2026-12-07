@@ -44,9 +44,9 @@ export const getChannelGear = async (deviceId, batchIndex, channel, detrend = fa
   return res
 }
 
-export const getChannelOrder = async (deviceId, batchIndex, channel, freqMin = 10, freqMax = 100, samplesPerRev = 1024, maxOrder = 50, detrend = false, denoise = 'none') => {
+export const getChannelOrder = async (deviceId, batchIndex, channel, freqMin = null, freqMax = null, samplesPerRev = 1024, maxOrder = 50, detrend = false, denoise = 'none') => {
   const res = await request.get(`/api/data/${deviceId}/${batchIndex}/${channel}/order`, {
-    params: { freq_min: freqMin, freq_max: freqMax, samples_per_rev: samplesPerRev, max_order: maxOrder, detrend, denoise }
+    params: { ...(freqMin != null ? { freq_min: freqMin } : {}), ...(freqMax != null ? { freq_max: freqMax } : {}), samples_per_rev: samplesPerRev, max_order: maxOrder, detrend, denoise }
   })
   return res
 }
