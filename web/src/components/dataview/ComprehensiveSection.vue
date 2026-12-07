@@ -80,6 +80,7 @@
           <el-descriptions-item label="峰值因子" v-if="strategyAnalyzeData.time_features">{{ strategyAnalyzeData.time_features.crest_factor?.toFixed(4) }}</el-descriptions-item>
         </el-descriptions>
         <DiagnosisCoverage :result="strategyAnalyzeData" />
+        <p class="score-explanation">健康分是证据扣分指标，不是正常概率；高分仍可能存在局部异常，以实际异常证据为准。</p>
       </div>
       <div v-else-if="loadingStrategyAnalyze" class="placeholder">
         <el-icon class="is-loading"><Loading /></el-icon> 正在执行对象诊断...
@@ -97,6 +98,7 @@
 
         <el-text :type="fullAnalysisStatusView.tone">健康度：{{ fullAnalysisStatusView.scoreText }}</el-text>
         <DiagnosisCoverage :result="fullAnalysisData" />
+        <p class="score-explanation">健康分是证据扣分指标，不是正常概率；高分仍可能存在局部异常，以实际异常证据为准。</p>
         <el-alert v-if="fullAnalysisData.configuration" type="info" :closable="false" style="margin: 12px 0"
           :title="`本次诊断配置来源：${fullAnalysisData.configuration.profile || '共用 YAML + 设备手工参数'}`"
           :description="`配置文件：${(fullAnalysisData.configuration.source_files || []).join(' → ')}`" />
@@ -271,6 +273,7 @@ const planetaryResults = computed(() => Object.fromEntries(Object.entries(props.
 </script>
 
 <style scoped>
+.score-explanation { margin: 8px 0; color: var(--text-secondary); font-size: 13px; }
 .spectrum-row {
   margin-top: 16px;
 }

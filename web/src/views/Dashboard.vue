@@ -10,6 +10,8 @@
       :unknown="unknownCount"
     />
 
+    <p class="score-explanation">健康分是证据扣分指标，不是正常概率；高分仍可能存在局部异常，状态以异常证据为准。</p>
+
     <!-- 设备健康度卡片列表 -->
     <DeviceCardList
       :devices="devices"
@@ -94,6 +96,7 @@ const {
 </script>
 
 <style scoped>
+.score-explanation { margin: 0 0 12px; color: var(--text-secondary); font-size: 13px; }
 .dashboard {
   padding: 0;
 }

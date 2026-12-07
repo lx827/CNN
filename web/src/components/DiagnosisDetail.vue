@@ -18,6 +18,7 @@
         </el-descriptions-item>
       </el-descriptions>
       <DiagnosisCoverage :result="data" />
+      <p class="score-explanation">健康分是证据扣分指标，不是正常概率；高分仍可能存在局部异常，请查看下方具体测点、指标和触发阈值。</p>
       <el-text v-if="data.recommendation" type="info" size="small" style="margin-top: 6px; display: block;">
         💡 {{ data.recommendation }}
       </el-text>
@@ -269,6 +270,7 @@ function fmtVal(v, precision = 4) {
 </script>
 
 <style scoped>
+.score-explanation { margin: 8px 0; color: var(--text-secondary); font-size: 13px; }
 .diagnosis-detail {
   display: flex;
   flex-direction: column;
