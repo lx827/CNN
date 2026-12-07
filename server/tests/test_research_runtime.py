@@ -106,6 +106,19 @@ class ResearchRuntimeTests(unittest.TestCase):
             invalid = client.get("/api/data/RUNTIME/101/3/method-analysis", params={"method": "neural", "denoise": "wavelet"})
             self.assertEqual(invalid.status_code, 400)
 
+    def test_estimated_speed_does_not_become_a_known_batch_reference(self):
+        with self.factory() as session:
+            record = session.query(SensorData).one()
+            record.data = {key: value for key, value in record.data.items() if key != "motor_rpm"}
+            session.query(Diagnosis).filter(Diagnosis.channel == 0).one().rot_freq = 777
+            session.commit()
+        with TestClient(self.app) as client:
+            response = client.get("/api/data/RUNTIME/101/3/order", params={"freq_min": 15, "freq_max": 25})
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.json()["data"]["speed_reference"]["source"], "signal_estimation")
+        with self.factory() as session:
+            self.assertEqual(session.query(Diagnosis).filter(Diagnosis.channel == 0).one().rot_freq, 777)
+
     def test_skipped_object_is_not_reintroduced_by_source_profile(self):
         engine = DiagnosisEngine(bearing_params={"diagnosis_profile": "cqu"})
         result = engine.analyze_all_methods(np.zeros(2048), 4096, 20, skip_bearing=True)

@@ -142,7 +142,7 @@ async def get_channel_order(
                 .order_by(Diagnosis.analyzed_at.desc(), Diagnosis.id.desc())
                 .first()
             )
-            if diag is not None:
+            if diag is not None and speed_reference["source"] != "signal_estimation":
                 existing_order = diag.order_analysis or {}
                 reference_frequency = rot_freq_val / speed_reference["reference_speed_ratio"]
                 existing_order["rot_freq_hz"] = round(reference_frequency, 3)
@@ -168,7 +168,7 @@ async def get_channel_order(
                 "rot_rpm": round(rot_freq_val * 60.0, 1),
                 "rot_freq_std": round(rot_freq_std, 3),
                 "tracking_method": tracking_method,
-                "speed_reference": speed_reference,
+                "speed_reference": {**speed_reference, "shaft_frequency_hz": rot_freq_val},
                 "reference_rot_freq_hz": rot_freq_val / speed_reference["reference_speed_ratio"],
                 "samples_per_rev": samples_per_rev,
                 "orders": [round(float(o), 6) for o in order_axis.tolist()],
