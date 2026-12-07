@@ -11,7 +11,7 @@
           <el-tag :type="statusView.tagType" size="small" effect="dark">{{ statusView.text }}</el-tag>
         </el-descriptions-item>
         <el-descriptions-item label="故障命题">
-          {{ data.fault_propositions?.join('、') || '-' }}
+          {{ diagnosticText(data.fault_propositions?.join('、')) || '-' }}
         </el-descriptions-item>
         <el-descriptions-item label="转频" :span="2">
           {{ displayRotFreq != null ? displayRotFreq.toFixed(2) + ' Hz / ' + (displayRotFreq * 60).toFixed(0) + ' RPM' : '-' }}
@@ -20,7 +20,7 @@
       <DiagnosisCoverage :result="data" />
       <p class="score-explanation">健康分是证据扣分指标，不是正常概率；高分仍可能存在局部异常，请查看下方具体测点、指标和触发阈值。</p>
       <el-text v-if="data.recommendation" type="info" size="small" style="margin-top: 6px; display: block;">
-        💡 {{ data.recommendation }}
+        💡 {{ diagnosticText(data.recommendation) }}
       </el-text>
     </div>
 
@@ -119,6 +119,7 @@ import {
   scScohEntries,
 } from '../utils/bearingDiagnosis'
 import { getDiagnosisView } from '../utils/diagnosisStatus'
+import { diagnosticText, metricLabel } from '../utils/researchDisplay'
 
 const props = defineProps({
   diagnosis: { type: Object, default: null },
@@ -201,7 +202,7 @@ const bearingIndicators = computed(() => {
     if (typeof v !== 'object' || v === null) continue
     items.push({
       key: k,
-      label: indicatorLabelMap[k] || k,
+      label: indicatorLabelMap[k] || metricLabel(k),
       value: v.value ?? v.snr ?? v.ratio ?? null,
       significant: Boolean(v.significant || v.warning || v.critical),
     })
@@ -211,7 +212,7 @@ const bearingIndicators = computed(() => {
 
 const scScohItems = computed(() => scScohEntries(data.value?.bearing).map(({ key, name, info }) => ({
   key,
-  label: indicatorLabelMap[name] || name,
+  label: indicatorLabelMap[name] || metricLabel(name),
   value: info.scoh_peak ?? null,
   coherenceRatio: info.coherence_background_ratio ?? null,
   theoryHz: info.theory_cyclic_frequency_hz ?? info.theory_hz ?? null,
@@ -227,7 +228,7 @@ const gearIndicators = computed(() => {
     if (typeof v !== 'object' || v === null) continue
     items.push({
       key: k,
-      label: indicatorLabelMap[k] || k,
+      label: indicatorLabelMap[k] || metricLabel(k),
       value: v.value ?? v.ratio ?? v.score ?? null,
       warning: v.warning ?? false,
       critical: v.critical ?? false,

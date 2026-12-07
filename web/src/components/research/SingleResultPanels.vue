@@ -13,8 +13,8 @@
               {{ evaluationStatusText(result.evaluation_status) }}
             </el-tag>
           </el-descriptions-item>
-          <el-descriptions-item v-if="result.algorithm" label="实际算法">{{ result.algorithm }}</el-descriptions-item>
-          <el-descriptions-item v-if="result.reason || result.fallback_reason" label="适用条件">{{ bearingReasonText(result.reason || result.fallback_reason) }}</el-descriptions-item>
+          <el-descriptions-item v-if="result.algorithm" label="实际算法">{{ methodLabel(result.algorithm) }}</el-descriptions-item>
+          <el-descriptions-item v-if="result.reason || result.fallback_reason" label="适用条件">{{ reasonLabel(result.reason || result.fallback_reason) }}</el-descriptions-item>
           <el-descriptions-item label="实际频带">
             <template v-if="result.band">
               {{ fmt(result.band.low_hz) }} ~ {{ fmt(result.band.high_hz) }} Hz
@@ -22,7 +22,7 @@
             </template>
             <template v-else>-</template>
           </el-descriptions-item>
-          <el-descriptions-item v-for="(value, name) in result.features" :key="name" :label="name">
+          <el-descriptions-item v-for="(value, name) in result.features" :key="name" :label="metricLabel(name)">
             {{ fmt(value) }}
           </el-descriptions-item>
         </el-descriptions>
@@ -31,7 +31,7 @@
         <div class="panel-title">轴承包络评估指标</div>
         <el-empty v-if="bearingEvaluationItems.length === 0" description="暂无可评估的包络指标" :image-size="60" />
         <el-descriptions v-else :column="2" border size="small">
-          <el-descriptions-item v-for="entry in bearingEvaluationItems" :key="entry.key" :label="entry.name">
+          <el-descriptions-item v-for="entry in bearingEvaluationItems" :key="entry.key" :label="metricLabel(entry.name)">
             <template v-if="entry.info && typeof entry.info === 'object'">
               <el-tag :type="rawIndicatorView(entry.info).type" size="small">
                 {{ rawIndicatorView(entry.info).text }}
@@ -47,7 +47,7 @@
       <section v-if="scScohItems.length" class="panel wide">
         <div class="panel-title">SC/SCoh 专属指标</div>
         <el-descriptions :column="2" border size="small">
-          <el-descriptions-item v-for="entry in scScohItems" :key="entry.key" :label="entry.name">
+          <el-descriptions-item v-for="entry in scScohItems" :key="entry.key" :label="metricLabel(entry.name)">
             <el-tag :type="rawIndicatorView(entry.info).type" size="small">
               {{ rawIndicatorView(entry.info).text }}
             </el-tag>
@@ -82,7 +82,7 @@
       <section class="panel">
         <div class="panel-title">齿轮故障指示器</div>
         <el-descriptions :column="2" border size="small">
-          <el-descriptions-item v-for="(val, name) in result.evaluation?.indicators" :key="name" :label="name === 'calibrated_gear' ? '齿轮校准异常' : name">
+          <el-descriptions-item v-for="(val, name) in result.evaluation?.indicators" :key="name" :label="metricLabel(name)">
             <template v-if="val && typeof val === 'object'">
               <el-tag :type="rawIndicatorView(val).type" size="small">{{ rawIndicatorView(val).text }}</el-tag>
               <span v-if="val.value != null" style="margin-left:4px">值={{ fmt(val.value) }}</span>
@@ -102,8 +102,8 @@ import PlanetaryResult from './PlanetaryResult.vue'
 import CalibrationEvidence from '../CalibrationEvidence.vue'
 import CompositeResult from './CompositeResult.vue'
 import NeuralPrediction from '../NeuralPrediction.vue'
-import { fmt, evaluationStatusType, evaluationStatusText, rawIndicatorView } from '../../utils/researchDisplay'
-import { bearingEvaluationEntries, scScohEntries, bearingReasonText } from '../../utils/bearingDiagnosis'
+import { fmt, evaluationStatusType, evaluationStatusText, rawIndicatorView, methodLabel, metricLabel, reasonLabel } from '../../utils/researchDisplay'
+import { bearingEvaluationEntries, scScohEntries } from '../../utils/bearingDiagnosis'
 const props = defineProps({
   result: { type: Object, required: true },
   selectedMethodInfo: { type: Object, default: null },

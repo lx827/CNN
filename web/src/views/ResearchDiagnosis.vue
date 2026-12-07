@@ -30,11 +30,11 @@
     />
 
     <el-alert v-if="currentMechanics" type="info" :closable="false"
-      :title="`当前测点配置：${currentMechanics.profile || '设备手工参数'} · 实存 ${currentChannels.length} 路`">
+      :title="`当前测点配置：${profileLabel(currentMechanics.profile)} · ${currentChannels.length}通道`">
       <template #default>
-        <span>轴承：n={{ currentMechanics.bearing_params.n ?? '未知' }}，d={{ currentMechanics.bearing_params.d ?? '未知' }} mm，D={{ currentMechanics.bearing_params.D ?? '未知' }} mm，α={{ currentMechanics.bearing_params.alpha ?? '未知' }}°；</span>
+        <span>轴承：滚动体 {{ currentMechanics.bearing_params.n ?? '未知' }} 个，滚动体直径 {{ currentMechanics.bearing_params.d ?? '未知' }} 毫米，节圆直径 {{ currentMechanics.bearing_params.D ?? '未知' }} 毫米，接触角 {{ currentMechanics.bearing_params.alpha ?? '未知' }}°；</span>
         <span v-if="currentMechanics.gear_teeth.input != null">定轴齿轮：{{ currentMechanics.gear_teeth.input }} / {{ currentMechanics.gear_teeth.output }} 齿；</span>
-        <span>轴速比：{{ currentSpeedRatio ?? '未知' }}。方法评估依据当前测点信号与机械配置，数据名称中的故障标签不代替判定。</span>
+        <span>测点轴速为电机轴速的 {{ currentSpeedRatio ?? '未知' }} 倍。</span>
       </template>
     </el-alert>
 
@@ -45,8 +45,7 @@
     </div>
 
     <el-alert v-if="result?.configuration" type="info" :closable="false" style="margin: 12px 0"
-      :title="`本次诊断配置来源：${result.configuration.profile || '共用 YAML + 设备手工参数'}`"
-      :description="`配置文件：${(result.configuration.source_files || []).join(' → ')}`" />
+      :title="`诊断配置：${profileLabel(result.configuration.profile)}`" />
 
     <!-- 全方法/集成诊断摘要 -->
     <div v-if="result && runMode !== 'single'" class="summary-band">
@@ -56,17 +55,17 @@
       </div>
       <div class="metric"><span class="label">健康度</span><strong class="num" :style="{ color: getDiagnosisView(result).color }">{{ getDiagnosisView(result).scoreText }}</strong></div>
       <div class="metric"><span class="label">评估覆盖</span><strong>{{ coverageText(result.coverage) }}</strong></div>
-      <div class="metric"><span class="label">转频</span><strong class="num">{{ result.rot_freq_hz ?? '-' }} Hz</strong></div>
-      <p class="score-note">健康度是指标扣分汇总；状态由有效证据严重度决定，分数不是正常概率。不可评估的方法不作为正常证据。</p>
+      <div class="metric"><span class="label">测点轴转频</span><strong class="num">{{ fmt(result.rot_freq_hz) }} Hz</strong></div>
+      <p class="score-note">健康分不是正常概率；局部异常也会触发预警。</p>
     </div>
 
     <!-- 单方法结果摘要 -->
     <div v-if="result && runMode === 'single'" class="summary-band">
       <div class="metric">
         <span class="label">方法</span>
-        <el-tag :type="methodCategoryTag" size="large">{{ result.requested_method ? result.method.toUpperCase() + '（' + result.requested_method.toUpperCase() + ' 未指定目标）' : selectedMethodInfo?.label || selectedMethod }}</el-tag>
+        <el-tag :type="methodCategoryTag" size="large">{{ result.requested_method ? methodLabel(result.method) + '（目标未指定）' : selectedMethodInfo?.label || methodLabel(selectedMethod) }}</el-tag>
       </div>
-      <div v-if="selectedMethodInfo?.category !== 'neural'" class="metric"><span class="label">测点轴转频</span><strong class="num">{{ result.rot_freq_hz ?? '-' }} Hz</strong></div>
+      <div v-if="selectedMethodInfo?.category !== 'neural'" class="metric"><span class="label">测点轴转频</span><strong class="num">{{ fmt(result.rot_freq_hz) }} Hz</strong></div>
       <div class="metric" v-if="result.health_score != null"><span class="label">健康度</span><strong class="num" :style="{ color: getDiagnosisView(result).color }">{{ getDiagnosisView(result).scoreText }}</strong></div>
       <div v-if="selectedMethodInfo?.category !== 'composite' && selectedMethodInfo?.category !== 'neural'" class="metric">
         <span class="label">诊断结论</span><el-tag :type="getDiagnosisView(result).tagType">{{ getDiagnosisView(result).text }}</el-tag>
@@ -80,7 +79,7 @@
           {{ evaluationStatusText(result.evaluation_status) }}
         </el-tag>
       </div>
-      <p v-if="result.health_score != null" class="score-note">健康度是指标扣分汇总，分数不是正常概率；具体结论与触发阈值见方法评估。</p>
+      <p v-if="result.health_score != null" class="score-note">健康分不是正常概率，预警依据见下方指标。</p>
     </div>
 
     <el-empty v-if="!result && !loading" :description="runMode === 'single' ? '请选择分析方法后运行' : '请点击运行开始诊断'" />
@@ -105,7 +104,7 @@ import ResearchToolbar from '../components/research/ResearchToolbar.vue'
 import SingleResultPanels from '../components/research/SingleResultPanels.vue'
 import EnsembleResultPanels from '../components/research/EnsembleResultPanels.vue'
 import { useResearchDiagnosis } from '../composables/useResearchDiagnosis'
-import { evaluationStatusType, evaluationStatusText } from '../utils/researchDisplay'
+import { evaluationStatusType, evaluationStatusText, profileLabel, methodLabel, fmt } from '../utils/researchDisplay'
 import { getDiagnosisView } from '../utils/diagnosisStatus'
 const coverageText = value => ({ complete: '完整', partial: '部分', none: '无有效证据' })[value] || '未知'
 

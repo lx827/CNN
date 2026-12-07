@@ -66,7 +66,7 @@
         <el-alert
           :title="`对象诊断：${strategyStatusView.label}`"
           :type="strategyStatusView.alertType"
-          :description="strategyAnalyzeData.recommendation || strategyAnalyzeData.reason"
+          :description="diagnosticText(strategyAnalyzeData.recommendation) || reasonLabel(strategyAnalyzeData.reason)"
           show-icon
           :closable="false"
           style="margin-bottom: 12px"
@@ -90,7 +90,7 @@
         <el-alert
           :title="`综合诊断：${fullAnalysisStatusView.label}`"
           :type="fullAnalysisStatusView.alertType"
-          :description="fullAnalysisData.recommendation || fullAnalysisData.reason"
+          :description="diagnosticText(fullAnalysisData.recommendation) || reasonLabel(fullAnalysisData.reason)"
           show-icon
           :closable="false"
           style="margin-bottom: 12px"
@@ -100,8 +100,7 @@
         <DiagnosisCoverage :result="fullAnalysisData" />
         <p class="score-explanation">健康分是证据扣分指标，不是正常概率；高分仍可能存在局部异常，以实际异常证据为准。</p>
         <el-alert v-if="fullAnalysisData.configuration" type="info" :closable="false" style="margin: 12px 0"
-          :title="`本次诊断配置来源：${fullAnalysisData.configuration.profile || '共用 YAML + 设备手工参数'}`"
-          :description="`配置文件：${(fullAnalysisData.configuration.source_files || []).join(' → ')}`" />
+          :title="`诊断配置：${profileLabel(fullAnalysisData.configuration.profile)}`" />
         <!-- 时域特征 -->
         <el-card size="small" style="margin-bottom: 12px">
           <template #header>
@@ -243,6 +242,7 @@
 </template>
 
 <script setup>
+import { profileLabel, diagnosticText, reasonLabel } from '../../utils/researchDisplay'
 import { computed } from 'vue'
 import PlanetaryResult from '../research/PlanetaryResult.vue'
 import { bearingMethodLabel } from '../../utils/bearingDiagnosis'

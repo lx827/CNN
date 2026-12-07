@@ -35,7 +35,7 @@
         </el-option-group>
       </el-select>
 
-      <el-select v-if="!isComposite && selectedMethod !== 'neural'" :model-value="denoise" class="select small" @update:model-value="$emit('update:denoise', $event)">
+      <el-select v-if="!isComposite && (runMode !== 'single' || selectedMethod !== 'neural')" :model-value="denoise" class="select small" @update:model-value="$emit('update:denoise', $event)">
         <el-option label="不去噪" value="none" />
         <el-option label="小波" value="wavelet" />
         <el-option label="VMD" value="vmd" />

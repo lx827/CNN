@@ -32,11 +32,6 @@
         <el-form-item label="来源采样率"><el-text>{{ selectedProfile.sampling.sample_rate_hz ?? '未提供' }} Hz；实际分析使用波形记录采样率</el-text></el-form-item>
         <el-form-item label="来源机械参数"><el-button @click="$emit('load-profile')">加载机械参数到表单</el-button></el-form-item>
         <el-text type="info" size="small">加载会替换各通道的机械参数覆盖；未知几何保持为空，采集采样率不变。</el-text>
-        <el-collapse style="margin: 12px 0">
-          <el-collapse-item title="查看 YAML 合并后的配置字段" name="profile-fields">
-            <pre class="profile-fields">{{ JSON.stringify({ source_files: selectedProfile.source_files, sampling: selectedProfile.sampling, mechanics: selectedProfile.mechanics, analysis: selectedProfile.analysis, calibration: selectedProfile.calibration }, null, 2) }}</pre>
-          </el-collapse-item>
-        </el-collapse>
       </template>
 
       <el-tabs v-model="activeChannel">

@@ -18,9 +18,10 @@ const errorMessagePromise = import(pathToFileURL(path.join(frontendRoot, 'src/ut
 const chartThemePromise = import(pathToFileURL(path.join(frontendRoot, 'src/utils/chartTheme.js')).href)
 const constantsPromise = import(pathToFileURL(path.join(frontendRoot, 'src/utils/constants.js')).href)
 // vm 沙箱剥掉 import，图表主题与语义色以全局注入
-let chartTheme, COLORS
+let chartTheme, COLORS, displayLabels
 test.before(async () => {
   chartTheme = await chartThemePromise
+  displayLabels = await researchDisplayPromise
   ;({ COLORS } = await constantsPromise)
 })
 
@@ -253,7 +254,7 @@ function loadSfcSetup(relativePath, exportName, globals) {
     .replace('export default', `globalThis.${exportName} =`)
   const source = stripModules(compiled)
   // 子组件模板由独立契约覆盖；SFC setup 仍需持有真实导入对应的绑定名。
-  const context = { console, computed, PlanetaryResult: {}, DiagnosisCoverage: {}, CompositeResult: {}, CalibrationEvidence: {}, NeuralPrediction: {}, RecordCalibrationEvidence: {}, ...globals }
+  const context = { console, computed, PlanetaryResult: {}, DiagnosisCoverage: {}, CompositeResult: {}, CalibrationEvidence: {}, NeuralPrediction: {}, RecordCalibrationEvidence: {}, ...displayLabels, ...globals }
   vm.runInNewContext(source, context)
   return (props) => context[exportName].setup(props, { expose: noop })
 }

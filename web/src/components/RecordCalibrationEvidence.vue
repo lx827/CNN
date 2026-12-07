@@ -4,13 +4,12 @@
       批次齿轮跨测点校准
       <el-tag :type="gearView.tagType" size="small">{{ gearView.label }}</el-tag>
     </div>
-    <p>方案：{{ result.record_calibration.profile }}。下列固定规则按 OR 组合：任一规则阳性即触发批次齿轮异常；全部规则可评估且均阴性时，才给出阴性结论。</p>
-    <p>这是本批次多个测点的判断依据。各测点的独立诊断保留在对应通道明细中。</p>
+    <p>任一测点规则触发，即判为本批次齿轮异常。</p>
     <el-table :data="result.record_calibration.rules" border size="small">
       <el-table-column label="来源测点" width="100"><template #default="{ row }">CH{{ row.channel }}</template></el-table-column>
-      <el-table-column prop="method" label="来源方法" min-width="110" />
+      <el-table-column label="分析方法" min-width="110"><template #default="{ row }">{{ methodLabel(row.method) }}</template></el-table-column>
       <el-table-column label="冻结规则" min-width="240">
-        <template #default="{ row }">{{ row.metric }}.{{ row.field }} {{ row.direction === 'above' ? '>' : '<' }} {{ fmt(row.threshold) }}</template>
+        <template #default="{ row }">{{ metricLabel(row.metric, row.field) }} {{ row.direction === 'above' ? '>' : '<' }} {{ fmt(row.threshold) }}</template>
       </el-table-column>
       <el-table-column label="本批次读数" min-width="110"><template #default="{ row }">{{ fmt(row.value) }}</template></el-table-column>
       <el-table-column label="规则评估" width="110">
@@ -22,7 +21,7 @@
 
 <script setup>
 import { computed } from 'vue'
-import { fmt, rawIndicatorView } from '../utils/researchDisplay'
+import { fmt, rawIndicatorView, metricLabel, methodLabel } from '../utils/researchDisplay'
 import { getDiagnosisView } from '../utils/diagnosisStatus'
 const props = defineProps({ result: { type: Object, default: null } })
 const gearView = computed(() => {
