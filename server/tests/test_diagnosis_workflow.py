@@ -386,6 +386,27 @@ class DiagnosisBusinessTests(unittest.TestCase):
                     self.assertIsNone(analyze.call_args.args[3])
         asyncio.run(run())
 
+    def test_cqu_missing_speed_completes_worker_as_unknown(self):
+        with self.sessions() as db:
+            device = db.query(Device).one()
+            device.bearing_params = {"diagnosis_profile": "cqu"}
+            save_batch(db, "BUSINESS", 1, "none", {**batch_snapshot(), "rot_freq": 999.0})
+            db.commit()
+        with (
+            patch("app.services.analyzer.predict_neural", return_value=None),
+            patch.object(workflow.manager, "broadcast", new=AsyncMock()),
+        ):
+            response = self.client.post("/api/data/BUSINESS/1/reanalyze")
+        self.assertEqual(response.status_code, 200, response.text)
+        result = response.json()["data"]
+        self.assertEqual(result["diagnosis_conclusion"], "unknown")
+        self.assertIsNone(result["health_score"])
+        self.assertIsNone(result["rot_freq"])
+        self.assertEqual(result["channels"]["ch1"]["bearing"]["reason"], "reference_speed_required_for_selected_source")
+        with self.sessions() as db:
+            self.assertTrue(all(record.is_analyzed == 1 for record in db.query(SensorData)))
+            self.assertEqual(db.query(Alarm).count(), 0)
+
     def test_worker_uses_shared_transaction_and_strict_json_after_commit(self):
         payload = batch_snapshot()
         payload["channels"]["ch1"]["numeric"] = {
