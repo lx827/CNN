@@ -1572,6 +1572,22 @@
             }
           },
           {
+            "name": "reference_rot_freq_hz",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reference Rot Freq Hz"
+            }
+          },
+          {
             "name": "target_fault",
             "in": "query",
             "required": false,
@@ -1733,28 +1749,40 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "number",
-              "maximum": 500.0,
-              "minimum": 1.0,
-              "description": "转频搜索下限 (Hz)",
-              "default": 10.0,
+              "anyOf": [
+                {
+                  "type": "number",
+                  "maximum": 500.0,
+                  "minimum": 1.0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "转频搜索下限 (Hz)，省略使用来源配置",
               "title": "Freq Min"
             },
-            "description": "转频搜索下限 (Hz)"
+            "description": "转频搜索下限 (Hz)，省略使用来源配置"
           },
           {
             "name": "freq_max",
             "in": "query",
             "required": false,
             "schema": {
-              "type": "number",
-              "maximum": 500.0,
-              "minimum": 1.0,
-              "description": "转频搜索上限 (Hz)",
-              "default": 100.0,
+              "anyOf": [
+                {
+                  "type": "number",
+                  "maximum": 500.0,
+                  "minimum": 1.0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "转频搜索上限 (Hz)，省略使用来源配置",
               "title": "Freq Max"
             },
-            "description": "转频搜索上限 (Hz)"
+            "description": "转频搜索上限 (Hz)，省略使用来源配置"
           },
           {
             "name": "samples_per_rev",
@@ -1827,6 +1855,22 @@
               "title": "Denoise"
             },
             "description": "预处理方法: none/wavelet/vmd/wavelet_vmd/wavelet_lms/emd/ceemdan/savgol/wavelet_packet/ceemdan_wp/eemd"
+          },
+          {
+            "name": "reference_rot_freq_hz",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reference Rot Freq Hz"
+            }
           }
         ],
         "responses": {
@@ -2030,6 +2074,22 @@
               ],
               "title": "Rot Freq Hz"
             }
+          },
+          {
+            "name": "reference_rot_freq_hz",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reference Rot Freq Hz"
+            }
           }
         ],
         "responses": {
@@ -2122,6 +2182,22 @@
               ],
               "title": "Rot Freq Hz"
             }
+          },
+          {
+            "name": "reference_rot_freq_hz",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reference Rot Freq Hz"
+            }
           }
         ],
         "responses": {
@@ -2213,6 +2289,22 @@
                 }
               ],
               "title": "Rot Freq Hz"
+            }
+          },
+          {
+            "name": "reference_rot_freq_hz",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reference Rot Freq Hz"
             }
           }
         ],
@@ -2444,6 +2536,22 @@
             }
           },
           {
+            "name": "reference_rot_freq_hz",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reference Rot Freq Hz"
+            }
+          },
+          {
             "name": "target_fault",
             "in": "query",
             "required": false,
@@ -2667,6 +2775,22 @@
                 }
               ],
               "title": "Rot Freq Hz"
+            }
+          },
+          {
+            "name": "reference_rot_freq_hz",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reference Rot Freq Hz"
             }
           },
           {

@@ -42,6 +42,12 @@
 
 ### 基础 URL
 
+2026-12-07：批次列表增加 `motor_rpm`，仅返回原件元数据中一致的电机参考转速；真实通道集合由批次 `channels` 提供，设备通道数不替代批次身份。`method-analysis`、`research-analysis`、`envelope`、齿轮与 `/order` 支持可选 `reference_rot_freq_hz`（电机参考 Hz），按所选通道的 `reference_speed_ratio` 换算一次。既有显式 `rot_freq_hz`（`/order` 为 `rot_freq`）仍是当前测点轴 Hz，不能与参考转频同时传入。省略时优先读取原件 `motor_rpm`；CQU 缺参考转速时返回 422 要求填写，不把未验证的振动峰当作可靠基频。其他允许估速的来源使用自己的搜索范围。阶次响应增加 `speed_reference` 与 `reference_rot_freq_hz`，只有原件/显式来源允许归一化回写批次参考频率，自动估速不持久化为已知转速。
+
+`method-info` 增加 `neural`；`method-analysis?method=neural` 使用当前真实通道整段原件进行生产 ONNX 推理，返回 `neural_prediction` 与 `channel_prediction`。模型未启用返回 409；去噪/去趋势改变模型输入时返回 400。神经类别与余弦分数单独展示，不生成传统机械健康分或覆盖其证据。全部方法及研究集成只运行当前所选去噪下的方法集合，不隐式展开去噪笛卡尔积；缺少方法先验仍返回对应不可判定原因。
+
+设备配置 GET 增加按来源和显式覆盖解析的 `resolved_channels`，供页面展示实际几何、齿数及轴速比。原始记录采样率不随配置来源改变。
+
 - 开发环境：`http://localhost:8000`
 - 生产环境：`http://8.137.96.104:8000`
 

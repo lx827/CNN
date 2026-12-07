@@ -85,6 +85,8 @@
 
 ## 4. 高级诊断 (ResearchDiagnosis)
 
+2026-12-07：通道选择使用当前批次真实 `channels`，保留跳转指定的测点。页面读取已保存机械配置的 `resolved_channels`；电机参考频率由批次 `motor_rpm / 60` 预填，通过 `reference_rot_freq_hz` 传递，由后端只乘一次通道轴速比。`neural` 经同一单方法入口单独显示实际模型输出。全部方法与集成采用当前去噪选择，完成计算与故障检出按各方法状态分别展示。数据查看阶次默认频率范围留空继承来源配置，取消将测点轴频再 POST 成批次电机参考频率的重复回写。
+
 | 前端调用点 | API 函数 | HTTP 方法 + URL | 后端处理函数 | 说明 |
 |-----------|---------|----------------|-------------|------|
 | `ResearchDiagnosis.vue::loadDevices()` | `api/data.js::getAllDeviceData()` | `GET /api/data/devices` | `data_view/core.py::get_all_device_data` | 加载设备列表（复用 DataView API） |
