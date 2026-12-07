@@ -73,6 +73,19 @@ class ReadPathTests(unittest.TestCase):
         print(f"history SELECT count: {len(self.statements)}")
         self.assertLessEqual(len(self.statements), 2)
 
+    def test_batch_motor_speed_comes_from_consistent_source_metadata(self):
+        for channel in (1, 2, 3):
+            self.db.add(SensorData(device_id="TEST", batch_index=101, channel=channel,
+                                   sample_rate=10000, data={"motor_rpm": 201}))
+        self.db.commit()
+        batch = get_device_batches("TEST", True, self.db)["data"][0]
+        self.assertEqual(batch["motor_rpm"], 201)
+        self.assertEqual(batch["channels"], [1, 2, 3])
+        record = self.db.query(SensorData).filter_by(channel=3).one()
+        record.data = {"motor_rpm": 999}
+        self.db.commit()
+        self.assertIsNone(get_device_batches("TEST", True, self.db)["data"][0]["motor_rpm"])
+
     def test_latest_avoids_loading_full_diagnosis_and_duplicate_waveform(self):
         self.add_batches(1)
         self.db.add(

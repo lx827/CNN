@@ -11,6 +11,7 @@ from app.services.analyzer import analyze_device
 from app.services.alarms import generate_alarms
 from app.services.diagnosis_store import save_batch, cache_query
 from app.services.diagnosis.domain import DiagnosisKey
+from app.services.diagnosis.configuration import reference_frequency_from_records, resolve_configuration, parameters_for_channel
 
 logger = logging.getLogger(__name__)
 
@@ -29,10 +30,19 @@ async def process_batch(
             )
             records = waveform.records
             if rot_freq is None:
-                previous = cache_query(
-                    db, DiagnosisKey(device.device_id, batch_index, 0, "none")
-                ).first()
-                rot_freq = previous.rot_freq if previous else None
+                rot_freq = reference_frequency_from_records(records)
+                channel = records[0].channel
+                profile, _, _ = resolve_configuration(
+                    None,
+                    parameters_for_channel(getattr(device, "bearing_params", None), channel),
+                    parameters_for_channel(getattr(device, "gear_teeth", None), channel),
+                    channel,
+                )
+                if rot_freq is None and not profile["analysis"].get("require_reference_speed"):
+                    previous = cache_query(
+                        db, DiagnosisKey(device.device_id, batch_index, 0, "none")
+                    ).first()
+                    rot_freq = previous.rot_freq if previous else None
             result = await asyncio.to_thread(
                 analyze_device,
                 waveform.signals,

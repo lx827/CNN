@@ -9,6 +9,7 @@ from app.services.diagnosis.signal_utils import denoise_signal, DenoisingError
 from .errors import denoising_http_error
 from app.services.diagnosis_queries import latest_diagnosis_summaries
 from datetime import datetime
+import math
 import logging
 
 logger = logging.getLogger(__name__)
@@ -16,6 +17,14 @@ logger = logging.getLogger(__name__)
 
 def _channel_numbers(value):
     return sorted(int(channel) for channel in value.split(",")) if value else []
+
+
+def _motor_rpm(minimum, maximum):
+    """批次内已知电机转速必须一致；不从通道估速或文件名代填。"""
+    if minimum is None or maximum is None or minimum != maximum:
+        return None
+    value = float(minimum)
+    return value if math.isfinite(value) and value > 0 else None
 
 
 @router.get("/devices")
@@ -45,6 +54,8 @@ def get_all_device_data(db: Session = Depends(get_db)):
             func.group_concat(SensorData.channel).label("channels"),
             func.max(SensorData.sample_rate).label("sample_rate"),
             func.max(SensorData.data["kind"].as_string()).label("source_kind"),
+            func.min(SensorData.data["motor_rpm"].as_float()).label("motor_rpm_min"),
+            func.max(SensorData.data["motor_rpm"].as_float()).label("motor_rpm_max"),
         )
         .filter(SensorData.device_id.in_(device_ids))
         .group_by(SensorData.device_id, SensorData.batch_index)
@@ -77,6 +88,7 @@ def get_all_device_data(db: Session = Depends(get_db)):
                     "channels": _channel_numbers(r.channels),
                     "sample_rate": r.sample_rate,
                     "source_kind": r.source_kind,
+                    "motor_rpm": _motor_rpm(r.motor_rpm_min, r.motor_rpm_max),
                     **summary_state(diag),
                     "analyzed_at": diag.analyzed_at.isoformat()
                     if diag and diag.analyzed_at
@@ -116,6 +128,8 @@ def get_device_batches(
             func.group_concat(SensorData.channel).label("channels"),
             func.max(SensorData.sample_rate).label("sample_rate"),
             func.max(SensorData.data["kind"].as_string()).label("source_kind"),
+            func.min(SensorData.data["motor_rpm"].as_float()).label("motor_rpm_min"),
+            func.max(SensorData.data["motor_rpm"].as_float()).label("motor_rpm_max"),
         )
         .filter(SensorData.device_id == device_id)
         .group_by(SensorData.batch_index)
@@ -132,7 +146,7 @@ def get_device_batches(
     diag_map = {d.batch_index: d for d in diag_records}
 
     batches = []
-    for batch_index, created_at, is_special, ch_count, channels, sr, source_kind in batch_records:
+    for batch_index, created_at, is_special, ch_count, channels, sr, source_kind, rpm_min, rpm_max in batch_records:
         diag = diag_map.get(batch_index)
         batches.append(
             {
@@ -143,6 +157,7 @@ def get_device_batches(
                 "channels": _channel_numbers(channels),
                 "sample_rate": sr,
                 "source_kind": source_kind,
+                "motor_rpm": _motor_rpm(rpm_min, rpm_max),
                 **summary_state(diag),
                 "analyzed_at": diag.analyzed_at.isoformat()
                 if diag and diag.analyzed_at

@@ -21,11 +21,22 @@
       :gear-method-group="gearMethodGroup"
       :planetary-method-group="planetaryMethodGroup"
       :composite-method-group="compositeMethodGroup"
+      :neural-method-group="neuralMethodGroup"
+      :current-speed-ratio="currentSpeedRatio"
       :loading="loading"
       :can-run="canRun"
       @run="runAnalysis"
       @goto-data="gotoDataView"
     />
+
+    <el-alert v-if="currentMechanics" type="info" :closable="false"
+      :title="`当前测点配置：${currentMechanics.profile || '设备手工参数'} · 实存 ${currentChannels.length} 路`">
+      <template #default>
+        <span>轴承：n={{ currentMechanics.bearing_params.n ?? '未知' }}，d={{ currentMechanics.bearing_params.d ?? '未知' }} mm，D={{ currentMechanics.bearing_params.D ?? '未知' }} mm，α={{ currentMechanics.bearing_params.alpha ?? '未知' }}°；</span>
+        <span v-if="currentMechanics.gear_teeth.input != null">定轴齿轮：{{ currentMechanics.gear_teeth.input }} / {{ currentMechanics.gear_teeth.output }} 齿；</span>
+        <span>轴速比：{{ currentSpeedRatio ?? '未知' }}。方法评估依据当前测点信号与机械配置，数据名称中的故障标签不代替判定。</span>
+      </template>
+    </el-alert>
 
     <!-- 方法说明提示 -->
     <div v-if="runMode === 'single' && selectedMethodInfo" class="method-desc-card">
@@ -46,6 +57,7 @@
       <div class="metric"><span class="label">健康度</span><strong class="num" :style="{ color: getDiagnosisView(result).color }">{{ getDiagnosisView(result).scoreText }}</strong></div>
       <div class="metric"><span class="label">评估覆盖</span><strong>{{ coverageText(result.coverage) }}</strong></div>
       <div class="metric"><span class="label">转频</span><strong class="num">{{ result.rot_freq_hz ?? '-' }} Hz</strong></div>
+      <p class="score-note">健康度是指标扣分汇总；状态由有效证据严重度决定，分数不是正常概率。不可评估的方法不作为正常证据。</p>
     </div>
 
     <!-- 单方法结果摘要 -->
@@ -54,8 +66,11 @@
         <span class="label">方法</span>
         <el-tag :type="methodCategoryTag" size="large">{{ result.requested_method ? result.method.toUpperCase() + '（' + result.requested_method.toUpperCase() + ' 未指定目标）' : selectedMethodInfo?.label || selectedMethod }}</el-tag>
       </div>
-      <div class="metric"><span class="label">转频</span><strong class="num">{{ result.rot_freq_hz ?? '-' }} Hz</strong></div>
+      <div v-if="selectedMethodInfo?.category !== 'neural'" class="metric"><span class="label">测点轴转频</span><strong class="num">{{ result.rot_freq_hz ?? '-' }} Hz</strong></div>
       <div class="metric" v-if="result.health_score != null"><span class="label">健康度</span><strong class="num" :style="{ color: getDiagnosisView(result).color }">{{ getDiagnosisView(result).scoreText }}</strong></div>
+      <div v-if="selectedMethodInfo?.category !== 'composite' && selectedMethodInfo?.category !== 'neural'" class="metric">
+        <span class="label">诊断结论</span><el-tag :type="getDiagnosisView(result).tagType">{{ getDiagnosisView(result).text }}</el-tag>
+      </div>
       <div class="metric" v-if="selectedMethodInfo?.category === 'composite'">
         <span class="label">诊断结论</span><el-tag type="info">未知 · 仅供研究</el-tag>
       </div>
@@ -65,7 +80,7 @@
           {{ evaluationStatusText(result.evaluation_status) }}
         </el-tag>
       </div>
-      <div class="metric" v-else-if="result.evaluation_status"><span class="label">诊断结论</span><el-tag :type="getDiagnosisView(result).tagType">{{ getDiagnosisView(result).text }}</el-tag></div>
+      <p v-if="result.health_score != null" class="score-note">健康度是指标扣分汇总，分数不是正常概率；具体结论与触发阈值见方法评估。</p>
     </div>
 
     <el-empty v-if="!result && !loading" :description="runMode === 'single' ? '请选择分析方法后运行' : '请点击运行开始诊断'" />
@@ -98,8 +113,8 @@ const {
   devices, selectedDeviceId, selectedBatchIndex, selectedChannel,
   runMode, selectedMethod, denoise, profile, loading, result,
   targetFault, combFrequencies, combIsStable, rotFrequency, compositeAlignment,
-  currentBatches, currentChannels, canRun,
-  bearingMethodGroup, gearMethodGroup, planetaryMethodGroup, compositeMethodGroup,
+  currentBatches, currentChannels, currentMechanics, currentSpeedRatio, canRun,
+  bearingMethodGroup, gearMethodGroup, planetaryMethodGroup, compositeMethodGroup, neuralMethodGroup,
   selectedMethodInfo, methodCategoryTag,
   runAnalysis, gotoDataView,
 } = useResearchDiagnosis()
@@ -151,6 +166,7 @@ const {
 
 .label { color: var(--text-secondary); font-size: 13px; }
 .metric strong { font-size: 20px; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.score-note { grid-column: 1 / -1; margin: 0; color: var(--text-secondary); font-size: 13px; }
 
 .fault-label-metric {
   grid-column: 1 / -1;

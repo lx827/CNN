@@ -41,11 +41,19 @@
 
       <el-tabs v-model="activeChannel">
         <el-tab-pane
-          v-for="i in form.channel_count"
+          v-for="i in form.channel_ids || form.channel_count"
           :key="i"
           :label="channelNames[i] || `通道${i}`"
           :name="String(i)"
         >
+          <el-form-item label="当前测点生效方法">
+            <el-text>来源 {{ channelAnalysis[String(i)]?.profile || '共用 / 手工配置' }}；轴承 {{ channelAnalysis[String(i)]?.bearing_method || '共用默认' }}；齿轮 {{ channelAnalysis[String(i)]?.gear_method || '共用默认' }}</el-text>
+          </el-form-item>
+          <el-form-item label="测点轴速 / 电机轴速">
+            <el-input-number v-model="form.bearing_params[String(i)].reference_speed_ratio" :min="0.001" :precision="3" controls-position="right"
+              @change="value => form.gear_teeth[String(i)].reference_speed_ratio = value" />
+            <el-text type="info" size="small">用于将电机参考转频换算到当前测点轴</el-text>
+          </el-form-item>
           <el-divider content-position="left">齿轮参数</el-divider>
           <el-form-item label="齿轮结构">
             <el-select v-model="form.gear_teeth[String(i)].gear_type">
@@ -166,7 +174,7 @@
         <el-button @click="$emit('reset')">重置</el-button>
         <el-button type="warning" @click="$emit('sync')">
           <el-icon><CopyDocument /></el-icon>
-          一键同步到所有通道
+          仅同步轴承几何到所有通道
         </el-button>
       </el-form-item>
     </el-form>
@@ -181,6 +189,7 @@ defineProps({
   diagnosisProfiles: { type: Array, default: () => [] },
   selectedProfile: { type: Object, default: null },
   savedProfileLabel: { type: String, default: '共用 YAML + 设备手工参数' },
+  channelAnalysis: { type: Object, default: () => ({}) },
 })
 
 const activeChannel = defineModel('activeChannel', { type: String, default: '1' })

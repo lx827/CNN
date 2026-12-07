@@ -257,6 +257,9 @@ class DiagnosisBusinessTests(unittest.TestCase):
             alarms = generate_alarms(db, "BUSINESS", payload, batch_index=1)
             self.assertEqual({alarm.channel for alarm in alarms}, {None, 1})
             self.assertTrue(all(alarm.level == "warning" for alarm in alarms))
+            self.assertTrue(all("advanced" in alarm.description for alarm in alarms))
+            self.assertTrue(all("gear_anomaly" in alarm.description for alarm in alarms))
+            self.assertTrue(all("高分不排除局部异常" in alarm.description for alarm in alarms))
             db.commit()
             self.assertEqual(
                 generate_alarms(db, "BUSINESS", payload, batch_index=1), []
@@ -266,9 +269,47 @@ class DiagnosisBusinessTests(unittest.TestCase):
             )
             db.query(Device).one().is_online = 0
             db.flush()
-            self.assertEqual(
-                generate_alarms(db, "BUSINESS", snapshot(conclusion="fault")), []
+            offline_alarms = generate_alarms(
+                db, "BUSINESS", snapshot(conclusion="fault"), batch_index=1
             )
+            self.assertEqual(len(offline_alarms), 1)
+            self.assertEqual(offline_alarms[0].level, "critical")
+            db.commit()
+            self.assertEqual(generate_alarms(
+                db, "BUSINESS", snapshot(conclusion="fault"), batch_index=1
+            ), [])
+
+    def test_imported_offline_batch_generates_alarms_and_deduplicates(self):
+        with self.sessions() as db:
+            db.query(Device).one().is_online = 0
+            db.flush()
+            self.assertEqual(generate_alarms(
+                db, "BUSINESS", snapshot(conclusion="normal"), batch_index=101
+            ), [])
+            payload = batch_snapshot()
+            alarms = generate_alarms(db, "BUSINESS", payload, batch_index=101)
+            self.assertEqual({alarm.channel for alarm in alarms}, {None, 1})
+            self.assertTrue(all(alarm.batch_index == 101 for alarm in alarms))
+            db.commit()
+            self.assertEqual(
+                generate_alarms(db, "BUSINESS", payload, batch_index=101), []
+            )
+
+    def test_alarm_explains_actual_positive_record_rule(self):
+        payload = batch_snapshot()
+        payload["record_calibration"] = {"rules": [
+            {"channel": 3, "method": "advanced", "metric": "order_kurtosis",
+             "field": "value", "direction": "above", "threshold": 73.4435,
+             "value": 77.556, "evaluable": True, "warning": True},
+            {"channel": 4, "method": "standard", "metric": "car",
+             "field": "value", "direction": "above", "threshold": 9.5284,
+             "value": 9.001, "evaluable": True, "warning": False},
+        ]}
+        with self.sessions() as db:
+            alarm = next(item for item in generate_alarms(db, "BUSINESS", payload)
+                         if item.channel is None)
+        self.assertIn("order_kurtosis.value=77.556 > 73.4435", alarm.description)
+        self.assertNotIn("car.value=", alarm.description)
 
     def test_failed_transaction_rolls_back_cache_raw_markers_and_device(self):
         async def run():
@@ -297,6 +338,74 @@ class DiagnosisBusinessTests(unittest.TestCase):
             self.assertEqual(db.query(Alarm).count(), 0)
             self.assertTrue(all(row.is_analyzed == 0 for row in db.query(SensorData)))
             self.assertIsNone(db.query(Device).one().health_score)
+
+    def test_record_motor_speed_replaces_contaminated_batch_cache(self):
+        async def run():
+            with self.sessions() as db:
+                save_batch(db, "BUSINESS", 1, "none", {**batch_snapshot(), "rot_freq": 999.0})
+                records = db.query(SensorData).all()
+                for record in records:
+                    record.data = {"motor_rpm": 600}
+                db.commit()
+                waveform = workflow.waveform_service.WaveformBatch(
+                    {"ch1": np.ones(2048), "ch3": np.ones(2048)}, 2048, records
+                )
+                with (
+                    patch.object(workflow.waveform_service, "load_waveform", return_value=waveform),
+                    patch.object(workflow, "analyze_device", return_value=batch_snapshot()) as analyze,
+                    patch.object(workflow.manager, "broadcast", new=AsyncMock()),
+                ):
+                    await workflow.process_batch(db, db.query(Device).one(), 1, semaphore=asyncio.Semaphore(1))
+                    self.assertEqual(analyze.call_args.args[3], 10.0)
+        asyncio.run(run())
+
+    def test_inconsistent_record_motor_speeds_stop_transaction(self):
+        from app.services.diagnosis.configuration import reference_frequency_from_records
+        with self.sessions() as db:
+            records = db.query(SensorData).order_by(SensorData.channel).all()
+            records[0].data = {"motor_rpm": 600}
+            records[1].data = {"motor_rpm": 1200}
+            with self.assertRaisesRegex(ValueError, "一致"):
+                reference_frequency_from_records(records)
+            records[1].data = {}
+            with self.assertRaisesRegex(ValueError, "一致"):
+                reference_frequency_from_records(records)
+
+    def test_source_requiring_speed_does_not_trust_legacy_speed_cache(self):
+        async def run():
+            with self.sessions() as db:
+                device = db.query(Device).one()
+                device.bearing_params = {"diagnosis_profile": "cqu"}
+                save_batch(db, "BUSINESS", 1, "none", {**batch_snapshot(), "rot_freq": 999.0})
+                db.commit()
+                with (
+                    patch.object(workflow, "analyze_device", return_value=batch_snapshot()) as analyze,
+                    patch.object(workflow.manager, "broadcast", new=AsyncMock()),
+                ):
+                    await workflow.process_batch(db, device, 1, semaphore=asyncio.Semaphore(1))
+                    self.assertIsNone(analyze.call_args.args[3])
+        asyncio.run(run())
+
+    def test_cqu_missing_speed_completes_worker_as_unknown(self):
+        with self.sessions() as db:
+            device = db.query(Device).one()
+            device.bearing_params = {"diagnosis_profile": "cqu"}
+            save_batch(db, "BUSINESS", 1, "none", {**batch_snapshot(), "rot_freq": 999.0})
+            db.commit()
+        with (
+            patch("app.services.analyzer.predict_neural", return_value=None),
+            patch.object(workflow.manager, "broadcast", new=AsyncMock()),
+        ):
+            response = self.client.post("/api/data/BUSINESS/1/reanalyze")
+        self.assertEqual(response.status_code, 200, response.text)
+        result = response.json()["data"]
+        self.assertEqual(result["diagnosis_conclusion"], "unknown")
+        self.assertIsNone(result["health_score"])
+        self.assertIsNone(result["rot_freq"])
+        self.assertEqual(result["channels"]["ch1"]["bearing"]["reason"], "reference_speed_required_for_selected_source")
+        with self.sessions() as db:
+            self.assertTrue(all(record.is_analyzed == 1 for record in db.query(SensorData)))
+            self.assertEqual(db.query(Alarm).count(), 0)
 
     def test_worker_uses_shared_transaction_and_strict_json_after_commit(self):
         payload = batch_snapshot()

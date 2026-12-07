@@ -19,7 +19,7 @@ from . import (
     _load_channel_waveform,
 )
 from .bearing_options import get_bearing_options
-from .channel_parameters import bearing_config_for_channel, calibration_parameters_for_request, sampling_parameters_for_channel
+from .channel_parameters import bearing_config_for_channel, calibration_parameters_for_request, sampling_parameters_for_channel, speed_parameters_for_channel
 import logging
 import asyncio
 
@@ -46,6 +46,7 @@ async def get_channel_envelope(
     db: Session = Depends(get_db),
     bearing_options: dict = Depends(get_bearing_options),
     rot_freq_hz: Optional[float] = Query(default=None, gt=0),
+    reference_rot_freq_hz: Optional[float] = None,
 ):
     """
     实时计算某批次某通道的包络谱（Envelope Spectrum）
@@ -57,6 +58,7 @@ async def get_channel_envelope(
     device = db.query(Device).filter(Device.device_id == device_id).first()
 
     try:
+        rot_freq_hz, speed_reference = speed_parameters_for_channel(record, device, channel, rot_freq_hz, reference_rot_freq_hz)
         sample_rate = waveform.sample_rate
         sampling = sampling_parameters_for_channel(getattr(device, "bearing_params", None), getattr(device, "gear_teeth", None), channel)
         signal = waveform.signals[f"ch{channel}"][: int(sample_rate * min(sampling["window_seconds"], 5.0))]
@@ -135,6 +137,7 @@ async def get_channel_envelope(
                     "channel_name": _get_channel_name(device, record.channel),
                     "sample_rate": sample_rate,
                     "is_special": bool(record.is_special),
+                    "speed_reference": speed_reference,
                     **result,
                 },
             }

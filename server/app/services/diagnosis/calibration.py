@@ -54,6 +54,10 @@ def evaluate_rule(indicators, rule):
     )
     active = bool(value > rule["threshold"] if rule["direction"] == "above" else value < rule["threshold"]) if evaluable else None
     return {
+        "metric": rule["metric"],
+        "field": rule["field"],
+        "direction": rule["direction"],
+        "threshold": rule["threshold"],
         "status": "evaluated" if evaluable else "not_evaluable",
         "evaluable": bool(evaluable),
         "value": value,
@@ -63,12 +67,53 @@ def evaluate_rule(indicators, rule):
     }
 
 
-def apply_calibration(raw, parameters, object_id, denoise_method="none", *, window_seconds=None, sample_rate_hz=None, method_options=None):
+def mechanical_scope_mismatches(parameters, object_id, channel):
+    """仅核对制品中已冻结的机械配置，不从当前可编辑来源推造范围。"""
+    frozen = calibration_document(parameters.get("calibration_artifact")).get("config", {})
+    expected = dict(frozen.get("bearing_geometry", {})) if object_id == "bearing" else {}
+    channels = frozen.get("channels", {})
+    if channels:
+        local = channels.get(str(channel))
+        if local is None:
+            return {"channel": {"expected": list(channels), "actual": channel}}
+        if object_id == "gear":
+            expected.update({key: local[key] for key in ("input", "output") if key in local})
+        if "reference_speed_ratio" in local:
+            expected["reference_speed_ratio"] = local["reference_speed_ratio"]
+    mismatches = {}
+    for name, value in expected.items():
+        actual = parameters.get(name)
+        try:
+            same = not isinstance(actual, bool) and float(actual) == float(value)
+        except (TypeError, ValueError):
+            same = actual == value
+        if not same:
+            mismatches[name] = {"expected": value, "actual": actual}
+    if object_id == "bearing" and expected and parameters.get("characteristic_orders"):
+        mismatches["characteristic_orders"] = {
+            "expected": None, "actual": parameters["characteristic_orders"]
+        }
+    return mismatches
+
+
+def apply_calibration(raw, parameters, object_id, denoise_method="none", *, window_seconds=None, sample_rate_hz=None, method_options=None, channel=None):
     """原始指标保留在calibration中，实际判断只应用本方法冻结规则。"""
     method = raw["method"]
     variant = f"mckd_{raw["target_fault"]}" if method == "mckd" and raw.get("target_fault") else None
     rule = calibration_rule(parameters, object_id, method, denoise_method, variant)
     if rule is None:
+        return raw
+    mismatches = mechanical_scope_mismatches(parameters, object_id, channel)
+    if mismatches:
+        raw["calibration_not_applied"] = {
+            "reason": "mechanical_scope_mismatch",
+            "profile": parameters["calibration_profile"],
+            "mismatches": mismatches,
+        }
+        raw["evaluation"] = {
+            **raw["evaluation"], "status": "indeterminate",
+            "reason": "calibration_mechanical_scope_mismatch",
+        }
         return raw
     if ((window_seconds is not None and "window_seconds" in rule and window_seconds != rule["window_seconds"])
         or (sample_rate_hz is not None and "sample_rate_hz" in rule and sample_rate_hz != rule["sample_rate_hz"])):
@@ -157,7 +202,11 @@ def record_calibration_evidence(channels, parameters, device_id, batch_index, de
                 else result["evaluation"]["indicators"]
             )
             if result.get("calibration_not_applied"):
-                reason = "record_rule_sampling_or_window_scope_mismatch"
+                reason = (
+                    "record_rule_mechanical_scope_mismatch"
+                    if result["calibration_not_applied"]["reason"] == "mechanical_scope_mismatch"
+                    else "record_rule_sampling_or_window_scope_mismatch"
+                )
             elif rule["metric"] not in indicators:
                 reason = "record_rule_required_metric_unavailable"
             elif source["evaluation_status"] != S.EVALUATED.value:

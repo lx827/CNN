@@ -102,7 +102,7 @@
       <!-- 通道名称配置 -->
       <el-form-item label="通道名称">
         <div style="display: flex; flex-direction: column; gap: 8px;">
-          <div v-for="i in form.channel_count" :key="i" style="display: flex; align-items: center; gap: 8px;">
+          <div v-for="i in form.channel_ids || form.channel_count" :key="i" style="display: flex; align-items: center; gap: 8px;">
             <el-text type="info" size="small" style="width: 50px;">通道{{ i }}</el-text>
             <el-input
               v-model="channelNames[i]"

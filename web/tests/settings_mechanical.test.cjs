@@ -256,3 +256,51 @@ test('切换来源清理旧校准，显式加载未知几何不代填，保留�
   assert.equal(form.bearing_params['1'].reference_speed_ratio, undefined)
   assert.equal(form.sample_rate, 48000)
 })
+
+test('实际CQU设备加载四通道，几何同步保持两轴齿数与速度比独立', async t => {
+  const config = {
+    channel_count: 4, sample_rate: 10000,
+    bearing_params: { diagnosis_profile: 'cqu' }, gear_teeth: {},
+    resolved_diagnosis_profile: { id: 'cqu', mechanics: {
+      bearing_geometry: { n: 8, d: 6, D: 25.26, alpha: 0 },
+      channels: Object.fromEntries([1, 2, 3, 4].map(channel => [channel, {
+        reference_speed_ratio: channel < 3 ? 1 : 2,
+        gear_teeth: { input: channel < 3 ? 80 : 40, output: channel < 3 ? 40 : 80 },
+      }])),
+    } },
+  }
+  const h = createHarness({ devicesPromise: Promise.resolve({ data: [{ device_id: 'CQU-DEMO-103' }] }),
+    configByDevice: { 'CQU-DEMO-103': config }, thresholdsPromise: Promise.resolve({ data: {} }) })
+  const { app } = h.mount(); t.after(() => app.unmount()); await flush(); await flush()
+  assert.equal(h.settings.form.value.device_id, 'CQU-DEMO-103')
+  assert.equal(h.settings.form.value.channel_count, 4)
+  assert.equal(countTag(h, 'el-tab-pane'), 4)
+  h.settings.form.value.bearing_params['1'].n = 9
+  h.settings.onSyncMechanical()
+  assert.equal(h.settings.form.value.bearing_params['3'].n, 9)
+  assert.equal(h.settings.form.value.bearing_params['3'].reference_speed_ratio, 2)
+  assert.equal(h.settings.form.value.gear_teeth['3'].input, 40)
+  assert.equal(h.settings.form.value.gear_teeth['3'].output, 80)
+  assert.equal(h.settings.form.value.gear_teeth['1'].input, 80)
+})
+
+test('仅存CH4的设备设置保留真实通道号和独立来源方法，保存不虚造CH1', async t => {
+  let saved
+  const config = { channel_count: 1, channel_ids: [4], channel_names: { '4': '现场CH4' },
+    bearing_params: { diagnosis_profile: 'cqu', '4': { n: 8 } }, gear_teeth: {},
+    resolved_diagnosis_profile: { id: 'cqu', mechanics: { bearing_geometry: { n: 8, d: 6, D: 25.26, alpha: 0 },
+      channels: { '4': { reference_speed_ratio: 2, gear_teeth: { input: 40, output: 80 } } } } } }
+  const h = createHarness({ devicesPromise: Promise.resolve({ data: [{ device_id: 'SPARSE' }] }),
+    configByDevice: { SPARSE: config }, thresholdsPromise: Promise.resolve({ data: {} }),
+    profiles: [config.resolved_diagnosis_profile], saveConfig: async (_, payload) => { saved = payload } })
+  const { app } = h.mount(); t.after(() => app.unmount()); await flush(); await flush()
+  assert.deepEqual(Array.from(h.settings.form.value.channel_ids), [4])
+  assert.equal(h.settings.activeMechanicalChannel.value, '4')
+  assert.equal(h.settings.form.value.gear_teeth['4'].input, 40)
+  assert.equal(h.settings.form.value.bearing_params['4'].reference_speed_ratio, 2)
+  assert.equal(h.settings.form.value.bearing_params['1'], undefined)
+  assert.equal(countTag(h, 'el-tab-pane'), 4, '初始三路占位随后只渲染真实CH4一页')
+  await h.settings.onSaveMechanical()
+  assert.equal(saved.bearing_params['1'], undefined)
+  assert.equal(saved.gear_teeth['1'], undefined)
+})

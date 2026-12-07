@@ -2,11 +2,25 @@
 
 from copy import deepcopy
 from pathlib import Path
+import math
 
 from app.core.diagnosis_profiles import load_profile, _merge
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[4]
+
+
+def reference_frequency_from_records(records):
+    """原件电机 RPM 转参考轴 Hz；同批所有真实通道必须一致，不读诊断缓存。"""
+    values = [record.data.get("motor_rpm") if isinstance(record.data, dict) else None for record in records]
+    if not values or all(value is None for value in values):
+        return None
+    if any(value is None for value in values):
+        raise ValueError("同一批次各通道的电机转速元数据必须完整一致")
+    values = [float(value) for value in values]
+    if any(not math.isfinite(value) or value <= 0 or value != values[0] for value in values):
+        raise ValueError("同一批次各通道的电机转速必须为一致的有限正数")
+    return values[0] / 60.0
 
 
 def resolve_configuration(dataset_profile=None, bearing_params=None, gear_teeth=None, channel=1):

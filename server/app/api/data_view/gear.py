@@ -11,7 +11,7 @@ from app.services.diagnosis.gear.planetary import gear_config_for_channel
 from app.services.diagnosis_store import save_diagnosis
 from . import router, _sanitize_for_json, _load_channel_waveform
 from .errors import configured_denoise, denoising_http_error
-from .channel_parameters import bearing_config_for_channel
+from .channel_parameters import bearing_config_for_channel, speed_parameters_for_channel
 from app.services.diagnosis.signal_utils import DenoisingError
 
 
@@ -24,12 +24,14 @@ async def _run(
     mode,
     method="standard",
     rot_freq_hz=None,
+    reference_rot_freq_hz=None,
 ):
     waveform = _load_channel_waveform(
         db, device_id, batch_index, channel, detail="通道数据不存在"
     )
     device = db.query(Device).filter(Device.device_id == device_id).first()
     try:
+        rot_freq_hz, speed_reference = speed_parameters_for_channel(waveform.records[0], device, channel, rot_freq_hz, reference_rot_freq_hz)
         key = DiagnosisKey(device_id, batch_index, channel, denoise)
         engine = DiagnosisEngine(
             bearing_params=bearing_config_for_channel(
@@ -64,6 +66,7 @@ async def _run(
                 str(channel), f"通道{channel}"
             ),
             "denoise": denoise,
+            "speed_reference": speed_reference,
             **result,
         }
         save_diagnosis(db, key, payload)
@@ -88,9 +91,10 @@ async def get_channel_gear(
     denoise: str = "none",
     rot_freq_hz: float | None = Query(None, gt=0),
     db: Session = Depends(get_db),
+    reference_rot_freq_hz: float | None = None,
 ):
     return await _run(
-        db, device_id, batch_index, channel, denoise, "gear", method, rot_freq_hz
+        db, device_id, batch_index, channel, denoise, "gear", method, rot_freq_hz, reference_rot_freq_hz
     )
 
 
@@ -104,9 +108,10 @@ async def get_channel_analyze(
     denoise: str = "none",
     rot_freq_hz: float | None = Query(None, gt=0),
     db: Session = Depends(get_db),
+    reference_rot_freq_hz: float | None = None,
 ):
     return await _run(
-        db, device_id, batch_index, channel, denoise, "runtime", rot_freq_hz=rot_freq_hz
+        db, device_id, batch_index, channel, denoise, "runtime", rot_freq_hz=rot_freq_hz, reference_rot_freq_hz=reference_rot_freq_hz
     )
 
 
@@ -121,7 +126,8 @@ async def get_channel_full_analysis(
     denoise: str = "none",
     rot_freq_hz: float | None = Query(None, gt=0),
     db: Session = Depends(get_db),
+    reference_rot_freq_hz: float | None = None,
 ):
     return await _run(
-        db, device_id, batch_index, channel, denoise, "all", rot_freq_hz=rot_freq_hz
+        db, device_id, batch_index, channel, denoise, "all", rot_freq_hz=rot_freq_hz, reference_rot_freq_hz=reference_rot_freq_hz
     )

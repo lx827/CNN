@@ -198,12 +198,30 @@ def _recommendation(
     subject = "、".join(available)
     if conclusion == DiagnosisConclusion.NORMAL:
         message = f"已评估对象（{subject}）未见阈值异常，建议按周期监测。"
-    elif conclusion == DiagnosisConclusion.WARNING:
-        message = f"已评估对象（{subject}）存在预警证据，建议关注工况并安排检查。"
     else:
-        message = (
-            f"已评估对象（{subject}）存在故障级证据，建议及时检查并由维护人员确认。"
-        )
+        abnormal = [
+            value
+            for value in evaluations
+            if value.evaluation_status == EvaluationStatus.EVALUATED
+            and value.diagnosis_conclusion
+            in {DiagnosisConclusion.WARNING, DiagnosisConclusion.FAULT}
+        ]
+        sources = []
+        for value in abnormal:
+            methods = dict.fromkeys(
+                item.method
+                for item in value.evidence
+                if item.evaluation_status == EvaluationStatus.EVALUATED
+                and item.diagnosis_conclusion
+                in {DiagnosisConclusion.WARNING, DiagnosisConclusion.FAULT}
+            )
+            sources.append(f"{value.object_id}（{', '.join(methods)}）")
+        source_text = "、".join(sources)
+        if conclusion == DiagnosisConclusion.WARNING:
+            message = f"预警证据来自{source_text}，建议关注工况并安排检查。"
+        else:
+            message = f"异常证据来自{source_text}，其中存在故障级证据，建议及时检查并由维护人员确认。"
+        message += " 健康分为证据加权扣分指标，高分不排除局部异常。"
     if unavailable:
         message += (
             f" 对象（{'、'.join(unavailable)}）尚不可判定，本结论不覆盖这些对象。"
