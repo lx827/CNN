@@ -371,6 +371,21 @@ class DiagnosisBusinessTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "一致"):
                 reference_frequency_from_records(records)
 
+    def test_source_requiring_speed_does_not_trust_legacy_speed_cache(self):
+        async def run():
+            with self.sessions() as db:
+                device = db.query(Device).one()
+                device.bearing_params = {"diagnosis_profile": "cqu"}
+                save_batch(db, "BUSINESS", 1, "none", {**batch_snapshot(), "rot_freq": 999.0})
+                db.commit()
+                with (
+                    patch.object(workflow, "analyze_device", return_value=batch_snapshot()) as analyze,
+                    patch.object(workflow.manager, "broadcast", new=AsyncMock()),
+                ):
+                    await workflow.process_batch(db, device, 1, semaphore=asyncio.Semaphore(1))
+                    self.assertIsNone(analyze.call_args.args[3])
+        asyncio.run(run())
+
     def test_worker_uses_shared_transaction_and_strict_json_after_commit(self):
         payload = batch_snapshot()
         payload["channels"]["ch1"]["numeric"] = {

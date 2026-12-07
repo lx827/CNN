@@ -175,6 +175,8 @@ async def get_channel_order(
                 "spectrum": [round(float(a), 6) for a in spectrum.tolist()],
             },
         }
+    except HTTPException:
+        raise
     except DenoisingError as e:
         raise denoising_http_error(e) from e
     except ValueError as e:

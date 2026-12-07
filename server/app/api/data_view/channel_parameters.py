@@ -2,6 +2,7 @@
 
 
 from app.core.diagnosis_profiles import load_profile
+from fastapi import HTTPException
 from app.services.diagnosis.configuration import resolve_configuration, reference_frequency_from_records
 import math
 
@@ -32,7 +33,7 @@ def speed_parameters_for_channel(record, device, channel, shaft_frequency=None, 
         raise ValueError("rot_freq_hz 与 reference_rot_freq_hz 不能同时指定")
     bearing = bearing_config_for_channel(getattr(device, "bearing_params", None), channel)
     gear = bearing_config_for_channel(getattr(device, "gear_teeth", None), channel)
-    _, bearing, gear = resolve_configuration(None, bearing, gear, channel)
+    profile, bearing, gear = resolve_configuration(None, bearing, gear, channel)
     ratio = bearing.get("reference_speed_ratio", gear.get("reference_speed_ratio", 1.0))
     if ratio is None:
         ratio = 1.0
@@ -47,6 +48,8 @@ def speed_parameters_for_channel(record, device, channel, shaft_frequency=None, 
         reference, source = reference_frequency_from_records([record]), "record_motor_rpm"
         frequency = reference * ratio
     else:
+        if profile["analysis"].get("require_reference_speed"):
+            raise HTTPException(status_code=422, detail="当前来源缺少可靠转速，请输入电机参考转速；本通道轴速将按配置倍率换算")
         return None, {"source": "signal_estimation", "reference_speed_ratio": ratio, "shaft_frequency_hz": None}
     if not math.isfinite(frequency) or frequency <= 0 or not math.isfinite(ratio) or ratio <= 0:
         raise ValueError("原件或请求的转速及通道倍率必须是有限正数")

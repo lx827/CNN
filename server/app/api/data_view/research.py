@@ -672,6 +672,8 @@ async def get_channel_research_analysis(
             **result,
         }
         return {"code": 200, "data": _sanitize_for_json(response_data)}
+    except HTTPException:
+        raise
     except DenoisingError as exc:
         raise denoising_http_error(exc) from exc
     except ValueError as exc:

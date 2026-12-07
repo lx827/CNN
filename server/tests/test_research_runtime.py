@@ -110,6 +110,7 @@ class ResearchRuntimeTests(unittest.TestCase):
         with self.factory() as session:
             record = session.query(SensorData).one()
             record.data = {key: value for key, value in record.data.items() if key != "motor_rpm"}
+            session.query(Device).one().bearing_params = {"n": 8, "d": 6, "D": 25.26, "alpha": 0}
             session.query(Diagnosis).filter(Diagnosis.channel == 0).one().rot_freq = 777
             session.commit()
         with TestClient(self.app) as client:
@@ -118,6 +119,21 @@ class ResearchRuntimeTests(unittest.TestCase):
             self.assertEqual(response.json()["data"]["speed_reference"]["source"], "signal_estimation")
         with self.factory() as session:
             self.assertEqual(session.query(Diagnosis).filter(Diagnosis.channel == 0).one().rot_freq, 777)
+
+    def test_cqu_without_reference_speed_requests_explicit_input(self):
+        with self.factory() as session:
+            record = session.query(SensorData).one()
+            record.data = {key: value for key, value in record.data.items() if key != "motor_rpm"}
+            session.commit()
+        with TestClient(self.app) as client:
+            for suffix in ("order", "envelope", "gear", "full-analysis", "research-analysis", "method-analysis?method=envelope"):
+                response = client.get(f"/api/data/RUNTIME/101/3/{suffix}")
+                self.assertEqual(response.status_code, 422, response.text)
+                self.assertIn("电机参考转速", response.json()["detail"])
+        result = DiagnosisEngine(bearing_params={"diagnosis_profile": "cqu"}).analyze_comprehensive(np.ones(4096), 4096)
+        self.assertEqual(result["diagnosis_conclusion"], "unknown")
+        self.assertIsNone(result["health_score"])
+        self.assertEqual(result["bearing"]["reason"], "reference_speed_required_for_selected_source")
 
     def test_skipped_object_is_not_reintroduced_by_source_profile(self):
         engine = DiagnosisEngine(bearing_params={"diagnosis_profile": "cqu"})

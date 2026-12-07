@@ -224,6 +224,8 @@ class DiagnosisEngine:
                 fs,
                 ScalarSpeed(float(rot_freq), "caller_supplied"),
             )
+        if self.profile["analysis"].get("require_reference_speed"):
+            raise ValueError("reference_speed_required_for_selected_source")
         return AutomaticOrderPipeline(
             parameters=parameters,
             frame_parameters=FrameParameters(**configured["frame_parameters"]),
