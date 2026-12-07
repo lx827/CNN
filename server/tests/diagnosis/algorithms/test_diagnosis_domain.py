@@ -58,6 +58,24 @@ class DiagnosisDomainTests(unittest.TestCase):
         self.assertEqual(len(repeated.deductions), 1)
         self.assertEqual(len(repeated.evaluations[0].fusion.groups), 1)
 
+    def test_high_score_warning_names_only_abnormal_objects_and_actual_method(self):
+        warning = replace(
+            known("gear", object_id="ch3/gear", conclusion=C.WARNING),
+            method="advanced",
+            propositions=("gear_anomaly",),
+            penalties=(PenaltyRequest("gear_calibrated", 12.0),),
+        )
+        normal = known("normal", object_id="ch3/bearing", conclusion=C.NORMAL)
+        result = assess_evidence(
+            {"ch3/gear": (warning,), "ch3/bearing": (normal,)},
+            AssessmentPolicy(weights={"car": 0.7}),
+        )
+        self.assertEqual(result.health_score, 91.6)
+        self.assertEqual(result.diagnosis_conclusion, C.WARNING)
+        self.assertIn("ch3/gear（advanced）", result.recommendation)
+        self.assertNotIn("ch3/bearing", result.recommendation)
+        self.assertIn("高分不排除局部异常", result.recommendation)
+
     def test_independent_sources_increase_support_but_physical_faults_can_coexist(self):
         outer = known()
         inner = replace(known("b", dependency="other_sensor"), propositions=("BPFI",))

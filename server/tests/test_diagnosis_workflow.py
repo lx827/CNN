@@ -257,6 +257,9 @@ class DiagnosisBusinessTests(unittest.TestCase):
             alarms = generate_alarms(db, "BUSINESS", payload, batch_index=1)
             self.assertEqual({alarm.channel for alarm in alarms}, {None, 1})
             self.assertTrue(all(alarm.level == "warning" for alarm in alarms))
+            self.assertTrue(all("advanced" in alarm.description for alarm in alarms))
+            self.assertTrue(all("gear_anomaly" in alarm.description for alarm in alarms))
+            self.assertTrue(all("高分不排除局部异常" in alarm.description for alarm in alarms))
             db.commit()
             self.assertEqual(
                 generate_alarms(db, "BUSINESS", payload, batch_index=1), []
@@ -266,9 +269,47 @@ class DiagnosisBusinessTests(unittest.TestCase):
             )
             db.query(Device).one().is_online = 0
             db.flush()
-            self.assertEqual(
-                generate_alarms(db, "BUSINESS", snapshot(conclusion="fault")), []
+            offline_alarms = generate_alarms(
+                db, "BUSINESS", snapshot(conclusion="fault"), batch_index=1
             )
+            self.assertEqual(len(offline_alarms), 1)
+            self.assertEqual(offline_alarms[0].level, "critical")
+            db.commit()
+            self.assertEqual(generate_alarms(
+                db, "BUSINESS", snapshot(conclusion="fault"), batch_index=1
+            ), [])
+
+    def test_imported_offline_batch_generates_alarms_and_deduplicates(self):
+        with self.sessions() as db:
+            db.query(Device).one().is_online = 0
+            db.flush()
+            self.assertEqual(generate_alarms(
+                db, "BUSINESS", snapshot(conclusion="normal"), batch_index=101
+            ), [])
+            payload = batch_snapshot()
+            alarms = generate_alarms(db, "BUSINESS", payload, batch_index=101)
+            self.assertEqual({alarm.channel for alarm in alarms}, {None, 1})
+            self.assertTrue(all(alarm.batch_index == 101 for alarm in alarms))
+            db.commit()
+            self.assertEqual(
+                generate_alarms(db, "BUSINESS", payload, batch_index=101), []
+            )
+
+    def test_alarm_explains_actual_positive_record_rule(self):
+        payload = batch_snapshot()
+        payload["record_calibration"] = {"rules": [
+            {"channel": 3, "method": "advanced", "metric": "order_kurtosis",
+             "field": "value", "direction": "above", "threshold": 73.4435,
+             "value": 77.556, "evaluable": True, "warning": True},
+            {"channel": 4, "method": "standard", "metric": "car",
+             "field": "value", "direction": "above", "threshold": 9.5284,
+             "value": 9.001, "evaluable": True, "warning": False},
+        ]}
+        with self.sessions() as db:
+            alarm = next(item for item in generate_alarms(db, "BUSINESS", payload)
+                         if item.channel is None)
+        self.assertIn("order_kurtosis.value=77.556 > 73.4435", alarm.description)
+        self.assertNotIn("car.value=", alarm.description)
 
     def test_failed_transaction_rolls_back_cache_raw_markers_and_device(self):
         async def run():

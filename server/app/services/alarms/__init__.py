@@ -54,7 +54,7 @@ def generate_alarms(db, device_id, diagnosis, *, batch_index=None):
 
     validate_payload(diagnosis)
     device = db.query(Device).filter(Device.device_id == device_id).first()
-    if device is None or device.is_online == 0:
+    if device is None:
         return []
     results = [(None, diagnosis)] + [
         (int(key.removeprefix("ch")), value)
@@ -84,9 +84,41 @@ def generate_alarms(db, device_id, diagnosis, *, batch_index=None):
             channel_name=channel_name,
             batch_index=batch_index,
             title=f"{channel_name}诊断{'故障' if level == 'critical' else '预警'}",
-            description=f"评估结论：{result['diagnosis_conclusion']}；覆盖：{result.get('coverage', 'unknown')}。原始指标不单独重新触发告警。",
+            description=_diagnosis_description(result),
             suggestion=result["recommendation"],
         )
         db.add(alarm)
         alarms.append(alarm)
     return alarms
+
+
+def _diagnosis_description(result):
+    """列出实际阳性证据和冻结规则，不用健康分再触发一次告警。"""
+    sources = []
+    for evaluation in result["evaluations"]:
+        if evaluation["evaluation_status"] != "evaluated":
+            continue
+        for evidence in evaluation["evidence"]:
+            if evidence["evaluation_status"] != "evaluated" or evidence[
+                "diagnosis_conclusion"
+            ] not in {"warning", "fault"}:
+                continue
+            propositions = ", ".join(evidence["propositions"])
+            sources.append(
+                f"测点{evidence['key']['channel']} / {evaluation['object_id']} / "
+                f"{evidence['method']} / {propositions}"
+            )
+    descriptions = [
+        f"评估结论：{result['diagnosis_conclusion']}；覆盖：{result['coverage']}。",
+        f"健康分：{result['health_score']:g}（证据加权扣分指标，高分不排除局部异常）。",
+        f"异常证据：{'；'.join(dict.fromkeys(sources))}。",
+    ]
+    for rule in (result.get("record_calibration") or {}).get("rules", ()):
+        if rule.get("evaluable") is True and rule.get("warning") is True:
+            operator = ">" if rule["direction"] == "above" else "<"
+            descriptions.append(
+                f"记录规则：测点{rule['channel']} / {rule['method']} / "
+                f"{rule['metric']}.{rule['field']}={rule['value']:g} "
+                f"{operator} {rule['threshold']:g}。"
+            )
+    return " ".join(descriptions)

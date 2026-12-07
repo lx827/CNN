@@ -54,6 +54,10 @@ def evaluate_rule(indicators, rule):
     )
     active = bool(value > rule["threshold"] if rule["direction"] == "above" else value < rule["threshold"]) if evaluable else None
     return {
+        "metric": rule["metric"],
+        "field": rule["field"],
+        "direction": rule["direction"],
+        "threshold": rule["threshold"],
         "status": "evaluated" if evaluable else "not_evaluable",
         "evaluable": bool(evaluable),
         "value": value,

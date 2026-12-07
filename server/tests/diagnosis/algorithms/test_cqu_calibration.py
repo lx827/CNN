@@ -26,6 +26,11 @@ class CQUCalibrationTest(unittest.TestCase):
         self.assertEqual(result["diagnosis_conclusion"], "warning")
         self.assertIn("bearing_anomaly", result["fault_propositions"])
         self.assertFalse(result["calibration"]["original_indicators"]["high_freq_ratio_stat"]["significant"])
+        decision = result["evaluation"]["indicators"]["calibrated_bearing"]["rule_evaluations"][0]
+        self.assertEqual(decision["metric"], "high_freq_ratio_stat")
+        self.assertEqual(decision["threshold"], .24)
+        self.assertEqual(decision["direction"], "above")
+        self.assertEqual(decision["value"], .3)
 
     def test_another_method_or_denoise_keeps_its_own_evaluation(self):
         with patch.object(calibration, "calibration_document", return_value=self.document):
