@@ -78,6 +78,7 @@ mechanics:
         bearing_method: spectral_kurtosis
         gear_method: standard
 analysis:
+  require_reference_speed: true
   bearing_method: envelope
   gear_method: advanced
   order_parameters:

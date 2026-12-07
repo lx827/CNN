@@ -14,6 +14,7 @@ analysis:
   bearing_method: envelope
   gear_method: standard
   denoise_method: none
+  require_reference_speed: false
   research_profiles:
     balanced:
       bearing: [envelope, filter_bank_sk, cpw, teager, spectral_kurtosis, mckd, emd_envelope, vmd_envelope]
