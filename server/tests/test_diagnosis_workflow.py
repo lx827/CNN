@@ -339,6 +339,38 @@ class DiagnosisBusinessTests(unittest.TestCase):
             self.assertTrue(all(row.is_analyzed == 0 for row in db.query(SensorData)))
             self.assertIsNone(db.query(Device).one().health_score)
 
+    def test_record_motor_speed_replaces_contaminated_batch_cache(self):
+        async def run():
+            with self.sessions() as db:
+                save_batch(db, "BUSINESS", 1, "none", {**batch_snapshot(), "rot_freq": 999.0})
+                records = db.query(SensorData).all()
+                for record in records:
+                    record.data = {"motor_rpm": 600}
+                db.commit()
+                waveform = workflow.waveform_service.WaveformBatch(
+                    {"ch1": np.ones(2048), "ch3": np.ones(2048)}, 2048, records
+                )
+                with (
+                    patch.object(workflow.waveform_service, "load_waveform", return_value=waveform),
+                    patch.object(workflow, "analyze_device", return_value=batch_snapshot()) as analyze,
+                    patch.object(workflow.manager, "broadcast", new=AsyncMock()),
+                ):
+                    await workflow.process_batch(db, db.query(Device).one(), 1, semaphore=asyncio.Semaphore(1))
+                    self.assertEqual(analyze.call_args.args[3], 10.0)
+        asyncio.run(run())
+
+    def test_inconsistent_record_motor_speeds_stop_transaction(self):
+        from app.services.diagnosis.configuration import reference_frequency_from_records
+        with self.sessions() as db:
+            records = db.query(SensorData).order_by(SensorData.channel).all()
+            records[0].data = {"motor_rpm": 600}
+            records[1].data = {"motor_rpm": 1200}
+            with self.assertRaisesRegex(ValueError, "一致"):
+                reference_frequency_from_records(records)
+            records[1].data = {}
+            with self.assertRaisesRegex(ValueError, "一致"):
+                reference_frequency_from_records(records)
+
     def test_worker_uses_shared_transaction_and_strict_json_after_commit(self):
         payload = batch_snapshot()
         payload["channels"]["ch1"]["numeric"] = {

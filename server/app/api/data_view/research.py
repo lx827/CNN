@@ -5,7 +5,7 @@ import asyncio
 import logging
 from typing import Optional, Literal
 from .bearing_options import get_bearing_options
-from .channel_parameters import bearing_config_for_channel, calibration_parameters_for_request, sampling_parameters_for_channel
+from .channel_parameters import bearing_config_for_channel, calibration_parameters_for_request, sampling_parameters_for_channel, speed_parameters_for_channel
 from app.services.diagnosis.signal_utils import DenoisingError
 from .errors import denoising_http_error, configured_denoise
 from app.services.diagnosis.gear.planetary import (
@@ -52,6 +52,11 @@ logger = logging.getLogger(__name__)
 
 # ── 分析方法元数据（名称、分类、说明） ──
 METHOD_INFO = {
+    "neural": {
+        "category": "neural",
+        "label": "神经网络识别",
+        "description": "使用当前部署的 O9 ONNX 模型对所选真实通道推理，显示类别、余弦相似度与窗口数；余弦分数不是健康分。",
+    },
     # 轴承诊断方法
     "envelope": {
         "category": "bearing",
@@ -326,6 +331,7 @@ async def get_channel_method_analysis(
     db: Session = Depends(get_db),
     bearing_options: dict = Depends(get_bearing_options),
     rot_freq_hz: Optional[float] = Query(default=None, gt=0),
+    reference_rot_freq_hz: Optional[float] = None,
 ):
     """
     独立运行单个分析方法或全部方法。
@@ -341,6 +347,23 @@ async def get_channel_method_analysis(
 
     device = db.query(Device).filter(Device.device_id == device_id).first()
 
+    if method == "neural":
+        if denoise != "none" or detrend:
+            raise HTTPException(status_code=400, detail="神经网络使用训练时预处理，请选择不去噪且不去趋势")
+        from app.services.nn_predictor import predict
+        prediction = await asyncio.to_thread(
+            predict, {f"ch{channel}": waveform.signals[f"ch{channel}"]}, waveform.sample_rate, f"ch{channel}"
+        )
+        if prediction is None:
+            raise HTTPException(status_code=409, detail="神经网络推理未启用，请检查模型配置")
+        return {"code": 200, "data": _sanitize_for_json({
+            "device_id": record.device_id, "batch_index": record.batch_index,
+            "channel": record.channel, "channel_name": _get_channel_name(device, record.channel),
+            "sample_rate": waveform.sample_rate, "method": method, "method_info": METHOD_INFO[method],
+            "evaluation_status": prediction["evaluation_status"],
+            "neural_prediction": prediction, "channel_prediction": prediction["channels"][f"ch{channel}"],
+        })}
+
     if method in COMPOSITE_METHODS:
         if denoise != "none" or detrend:
             raise HTTPException(
@@ -348,6 +371,7 @@ async def get_channel_method_analysis(
                 detail="研究组合按自身阶段处理原始信号，请选择不去噪且不去趋势",
             )
         try:
+            rot_freq_hz, _ = speed_parameters_for_channel(record, device, channel, rot_freq_hz, reference_rot_freq_hz)
             result = await asyncio.to_thread(
                 _run_composite_method,
                 record,
@@ -365,6 +389,7 @@ async def get_channel_method_analysis(
 
     try:
         sample_rate = waveform.sample_rate
+        rot_freq_hz, speed_reference = speed_parameters_for_channel(record, device, channel, rot_freq_hz, reference_rot_freq_hz)
         sampling = sampling_parameters_for_channel(getattr(device, "bearing_params", None), getattr(device, "gear_teeth", None), channel)
         signal = waveform.signals[f"ch{channel}"][: int(sample_rate * min(sampling["window_seconds"], 5.0))]
         if detrend:
@@ -404,6 +429,7 @@ async def get_channel_method_analysis(
                 "channel_name": _get_channel_name(device, record.channel),
                 "sample_rate": sample_rate,
                 "method": "all",
+                "speed_reference": speed_reference,
                 "denoise": denoise,
                 **result,
             }
@@ -444,6 +470,7 @@ async def get_channel_method_analysis(
                 "channel_name": _get_channel_name(device, record.channel),
                 "sample_rate": sample_rate,
                 "method": method,
+                "speed_reference": speed_reference,
                 "method_info": METHOD_INFO.get(method, {}),
                 "denoise": denoise,
                 **result,
@@ -473,6 +500,7 @@ async def get_channel_method_analysis(
                 "channel_name": _get_channel_name(device, record.channel),
                 "sample_rate": sample_rate,
                 "method": method,
+                "speed_reference": speed_reference,
                 "method_info": METHOD_INFO.get(method, {}),
                 "denoise": denoise,
                 **result,
@@ -529,6 +557,7 @@ async def get_channel_method_analysis(
                         "channel_name": _get_channel_name(device, record.channel),
                         "sample_rate": sample_rate,
                         "analysis_method": method,
+                        "speed_reference": speed_reference,
                         "method_info": METHOD_INFO[method],
                         "denoise": denoise,
                         **result,
@@ -564,6 +593,7 @@ async def get_channel_research_analysis(
     db: Session = Depends(get_db),
     bearing_options: dict = Depends(get_bearing_options),
     rot_freq_hz: Optional[float] = Query(default=None, gt=0),
+    reference_rot_freq_hz: Optional[float] = None,
 ):
     """
     Run a user-triggered, multi-algorithm research diagnosis.
@@ -578,12 +608,12 @@ async def get_channel_research_analysis(
 
     device = db.query(Device).filter(Device.device_id == device_id).first()
 
-    profile = (
-        profile if profile in {"runtime", "balanced", "exhaustive"} else "balanced"
-    )
+    if profile not in {"runtime", "balanced", "exhaustive"}:
+        raise HTTPException(status_code=422, detail="未知执行范围，请选择runtime/balanced/exhaustive")
 
     try:
         sample_rate = waveform.sample_rate
+        rot_freq_hz, speed_reference = speed_parameters_for_channel(record, device, channel, rot_freq_hz, reference_rot_freq_hz)
         sampling = sampling_parameters_for_channel(getattr(device, "bearing_params", None), getattr(device, "gear_teeth", None), channel)
         seconds = min(max_seconds if max_seconds is not None else sampling["window_seconds"], 5.0)
         signal = waveform.signals[f"ch{channel}"][: int(sample_rate * seconds)]
@@ -637,6 +667,7 @@ async def get_channel_research_analysis(
             "sample_rate": sample_rate,
             "is_special": bool(record.is_special),
             "profile": profile,
+            "speed_reference": speed_reference,
             "denoise": denoise,
             **result,
         }

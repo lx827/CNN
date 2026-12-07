@@ -153,12 +153,14 @@ class DiagnosisEngine:
         planetary_history: Optional[PlanetaryMomentHistory] = None,
         diagnosis_key: Optional[DiagnosisKey] = None,
         dataset_profile=None,
+        _preprocessing_cache=None,
     ):
         """方法显式入参优先；未指定时消费来源 YAML；来源也可由机械配置继承。"""
         self.profile, self.bearing_params, self.gear_teeth = resolve_configuration(
             dataset_profile, bearing_params, gear_teeth,
             diagnosis_key.channel if diagnosis_key else 1,
         )
+        self._preprocessing_cache = _preprocessing_cache
         analysis = self.profile["analysis"]
         self.strategy = DiagnosisStrategy(strategy)
         self.bearing_method = BearingMethod(bearing_method or analysis["bearing_method"])
@@ -178,9 +180,15 @@ class DiagnosisEngine:
 
     def preprocess(self, signal: np.ndarray) -> np.ndarray:
         """来源配置决定去趋势和方法参数；去噪错误由调用方保留。"""
+        cache_key = (id(signal), self.denoise_method.value)
+        if self._preprocessing_cache is not None and cache_key in self._preprocessing_cache:
+            return self._preprocessing_cache[cache_key]
         arr = prepare_signal(np.asarray(signal, dtype=np.float64), detrend=True)
         options = self.profile["analysis"]["denoise_options"].get(self.denoise_method.value, {})
-        return denoise_signal(arr, self.denoise_method.value, options=options)
+        result = denoise_signal(arr, self.denoise_method.value, options=options)
+        if self._preprocessing_cache is not None:
+            self._preprocessing_cache[cache_key] = result
+        return result
 
     @staticmethod
     def _order_speed_summary(analysis: OrderAnalysis) -> tuple[Optional[float], float]:
@@ -731,12 +739,13 @@ class DiagnosisEngine:
         return run_research_ensemble(
             signal,
             fs,
-            bearing_params={} if skip_bearing else self.bearing_params,
-            gear_teeth={} if skip_gear else self.gear_teeth,
+            bearing_params=self.bearing_params,
+            gear_teeth=self.gear_teeth,
             denoise_method=self.denoise_method.value,
             rot_freq=rot_freq,
             profile="exhaustive",
             bearing_options=self.explicit_bearing_options,
             dataset_profile=self.profile,
             diagnosis_key=self.diagnosis_key,
+            objects=tuple(name for name, skip in (("bearing", skip_bearing), ("gear", skip_gear)) if not skip),
         )

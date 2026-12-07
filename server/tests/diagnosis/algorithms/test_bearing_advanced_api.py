@@ -94,7 +94,7 @@ class AdvancedBearingApiTests(unittest.TestCase):
             ensemble = client.get(
                 "/api/data/ADVANCED/1/1/research-analysis",
                 params=[
-                    ("profile", "runtime"),
+                    ("profile", "balanced"),
                     ("rot_freq_hz", 25),
                     ("comb_frequencies_hz", 25),
                     ("comb_frequencies_hz", 50),

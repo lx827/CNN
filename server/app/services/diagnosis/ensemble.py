@@ -25,60 +25,12 @@ def _profile_config(profile: str, denoise_method: str, source_profile: dict) -> 
     if profile not in {"runtime", "balanced", "exhaustive"}:
         raise ValueError("unknown_diagnosis_profile")
     configured_denoise = _safe_denoise(denoise_method).value
-    denoise_methods = ["none"]
-    if configured_denoise != "none":
-        denoise_methods.append(configured_denoise)
-
-    if profile == "exhaustive":
+    if profile != "runtime":
+        configured = source_profile["analysis"]["research_profiles"][profile]
         return {
-            "denoise": list(
-                dict.fromkeys(
-                    denoise_methods
-                    + [
-                        "wavelet",
-                        "vmd",
-                        "wavelet_vmd",
-                        "wavelet_lms",
-                        "emd",
-                        "ceemdan",
-                        "savgol",
-                        "wavelet_packet",
-                        "eemd",
-                    ]
-                )
-            ),
-            "bearing": [
-                BearingMethod.ENVELOPE,
-                BearingMethod.FILTER_BANK_SK,
-                BearingMethod.CPW,
-                BearingMethod.TEAGER,
-                BearingMethod.SPECTRAL_KURTOSIS,
-                BearingMethod.MED,
-                BearingMethod.SC_SCOH,
-                BearingMethod.MCKD,
-                BearingMethod.WP,
-                BearingMethod.DWT,
-                BearingMethod.EMD_ENVELOPE,
-                BearingMethod.CEEMDAN_ENVELOPE,
-                BearingMethod.VMD_ENVELOPE,
-            ],
-            "gear": [GearMethod.STANDARD, GearMethod.ADVANCED],
-        }
-
-    if profile == "balanced":
-        return {
-            "denoise": denoise_methods,
-            "bearing": [
-                BearingMethod.ENVELOPE,
-                BearingMethod.FILTER_BANK_SK,
-                BearingMethod.CPW,
-                BearingMethod.TEAGER,
-                BearingMethod.SPECTRAL_KURTOSIS,
-                BearingMethod.MCKD,
-                BearingMethod.EMD_ENVELOPE,
-                BearingMethod.VMD_ENVELOPE,
-            ],
-            "gear": [GearMethod.ADVANCED],
+            "denoise": [configured_denoise],
+            "bearing": [BearingMethod(method) for method in configured["bearing"]],
+            "gear": [GearMethod(method) for method in configured["gear"]],
         }
 
     return {
@@ -100,6 +52,7 @@ def run_research_ensemble(
     bearing_options=None,
     diagnosis_key=None,
     dataset_profile=None,
+    objects=None,
 ):
     source_profile, bearing_params, gear_teeth = resolve_configuration(
         dataset_profile, bearing_params, gear_teeth,
@@ -123,6 +76,10 @@ def run_research_ensemble(
     bearing_results, gear_results = {}, {}
     selected_bearing = "bearing" in source_profile["analysis"]["objects"] if source_profile.get("id") else bool(bearing_params) or not gear_teeth
     selected_gear = "gear" in source_profile["analysis"]["objects"] if source_profile.get("id") else bool(gear_teeth) or not bearing_params
+    if objects is not None:
+        selected_bearing = selected_bearing and "bearing" in objects
+        selected_gear = selected_gear and "gear" in objects
+    preprocessing_cache = {}
     # 去噪参数改变计算表示，但不改变原始记录的共同依赖；不得增加独立票数。
     for denoise in config["denoise"]:
         local_key = replace(key, denoise_method=denoise)
@@ -145,6 +102,7 @@ def run_research_ensemble(
                     bearing_options=bearing_options,
                     diagnosis_key=local_key,
                     dataset_profile=source_profile,
+                    _preprocessing_cache=preprocessing_cache,
                 )
                 bearing_results[name] = engine.analyze_bearing(arr, fs, rot_freq)
         if selected_gear:
@@ -162,6 +120,7 @@ def run_research_ensemble(
                     gear_teeth=gear_teeth,
                     diagnosis_key=local_key,
                     dataset_profile=source_profile,
+                    _preprocessing_cache=preprocessing_cache,
                 )
                 gear_results[name] = engine.analyze_gear(arr, fs, rot_freq)
     assessment = combine_method_results({**bearing_results, **gear_results})
