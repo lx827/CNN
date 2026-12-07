@@ -27,9 +27,9 @@
 
 ## 告警服务
 
-`services/alarms/__init__.py` 只消费校验通过的完整 Domain，不另读原始指标/健康阈值重判诊断。在线设备的有效 warning 生成 warning，fault 生成 critical；设备摘要和每个通道分别处理，沿用一小时同设备/通道、类别、级别、未处理去重。
+`services/alarms/__init__.py` 只消费校验通过的完整 Domain，不另读原始指标/健康阈值重判诊断。有效 warning 生成 warning，fault 生成 critical；设备摘要和每个通道分别处理，沿用一小时同设备/通道、类别、级别、未处理去重。设备当前是否在线不影响已采历史或导入批次的有效异常告警，离线仅表示采集连接状态。
 
-normal、unknown、未评估、离线和研究限定结果均不生成机械诊断告警。告警建议直接来自 assessment，描述保留覆盖范围；旧逐指标 channel/device/diagnosis 告警实现已删除。设备阈值配置仍是配置接口，不等同于第二套诊断解释。
+normal、unknown、未评估和研究限定结果均不生成机械诊断告警。告警建议直接来自 assessment，描述保留覆盖范围、健康分含义、实际异常测点/对象/方法/命题和记录阳性规则的数值比较；旧逐指标 channel/device/diagnosis 告警实现已删除。设备阈值配置仍是配置接口，不等同于第二套诊断解释。
 
 ## 唯一事务编排
 
